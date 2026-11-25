@@ -24,7 +24,7 @@ export function feedbackRecommendations(workspace, action) {
   const used = new Set(workspace.feedback.applications.filter((entry) => entry.actionId === action.id).map((entry) => entry.versionId));
   return workspace.feedback.assets.flatMap((asset) => {
     const version = currentVersion(asset);
-    if (!version || version.source.actionId === action.id || used.has(version.id) ||
+    if (asset.paused || !version || version.source.actionId === action.id || used.has(version.id) ||
         version.exclusions.some((tag) => tags.includes(tag))) return [];
     const matchingTags = version.tags.filter((tag) => tags.includes(tag));
     const sourceWords = words(version.source.actionTitle + ' ' + version.title);
@@ -34,9 +34,14 @@ export function feedbackRecommendations(workspace, action) {
     const applications = workspace.feedback.applications.filter((row) => row.versionId === version.id);
     const evidence = applications.map((row) => workspace.feedback.validations.findLast((item) =>
       item.applicationId === row.id && item.effect !== 'deferred')?.effect);
-    const negatives = evidence.filter((effect) => effect === 'negative').length;
-    const positives = evidence.filter((effect) => effect === 'positive').length;
-    const evidenceNote = evidence.some(Boolean) ? '正向 ' + positives + ' 次 · 负向 ' + negatives + ' 次' : '尚无效果评价';
+    const counts = {};
+    for (const effect of evidence) {
+      if (effect) counts[effect] = (counts[effect] ?? 0) + 1;
+    }
+    const negatives = counts.negative ?? 0;
+    const positives = counts.positive ?? 0;
+    const evidenceNote = Object.entries(effects).filter(([key]) => counts[key])
+      .map(([key, label]) => label + ' ' + counts[key] + ' 次').join(' · ') || '尚无效果评价';
     return [{
       asset, version, evidenceNote,
       reason: matchingTags.length ? '匹配标签 ' + matchingTags.join('、') : '匹配关键词 ' + terms.join('、'),
@@ -168,6 +173,27 @@ export function createFeedbackUI({ root, workspace, revision, write, announce, g
       dialog.close();
       goToAction(version.source.actionId);
     }));
+    if (asset.versions.length > 1) {
+      const versions = make('div', undefined, 'gt-controls');
+      for (const item of asset.versions) {
+        if (item.id !== version.id) versions.append(button('查看 V' + item.number, 'gt-path', () => viewAsset(asset, item)));
+      }
+      content.append(versions);
+    }
+    if (version.id === asset.currentVersionId) {
+      const controls = make('div', undefined, 'gt-controls');
+      controls.append(button('修订经验', 'gt-secondary', () => editFeedback({
+        type: 'reviseFeedback', feedbackId: asset.id, versionId: version.id
+      }, version.source.summary.result, version)));
+      const label = asset.paused ? '恢复推荐' : '暂停推荐';
+      controls.append(button(label, 'gt-secondary', () => editor(label, label, {
+        type: 'setFeedbackPaused', feedbackId: asset.id, versionId: version.id, paused: !asset.paused
+      }, (form) => {
+        group(form, version.title, asset.paused ? '恢复后，符合条件的行动可再次看到这条经验。' : '暂停后，新的推荐将隐藏这条经验，历史采用仍可回查。');
+        return () => ({});
+      })));
+      content.append(controls);
+    }
     const history = make('div', undefined, 'gt-feedback-list');
     history.append(make('h4', '采用及验证历史'));
     const entries = workspace().feedback.applications.filter((row) => row.versionId === version.id);
@@ -193,14 +219,20 @@ export function createFeedbackUI({ root, workspace, revision, write, announce, g
   }
 
   function create(action) {
-    editor('从归档提炼经验', '保存经验', { type: 'createFeedback', actionId: action.id }, (form) => {
-      group(form, '来源事实', action.summary.result);
-      field(form, '经验标题', 'title', '', { max: 160 });
-      field(form, '核心建议', 'suggestion', action.summary.next ?? '', { multiline: true });
-      field(form, '适用条件', 'applicability', '', { max: 1000 });
-      field(form, '建议执行步骤', 'step', '', { max: 500 });
-      field(form, '匹配标签（用逗号分隔，可选）', 'tags', (action.tags ?? []).join('，'), { required: false, max: 500 });
-      field(form, '排除标签（用逗号分隔，可选）', 'exclusions', '', { required: false, max: 500 });
+    editFeedback({ type: 'createFeedback', actionId: action.id }, action.summary.result,
+      { suggestion: action.summary.next, tags: action.tags });
+  }
+
+  function editFeedback(command, sourceResult, initial) {
+    const revising = command.type === 'reviseFeedback';
+    editor(revising ? '修订经验' : '从归档提炼经验', revising ? '保存新版本' : '保存经验', command, (form) => {
+      group(form, '来源事实', sourceResult);
+      field(form, '经验标题', 'title', initial.title, { max: 160 });
+      field(form, '核心建议', 'suggestion', initial.suggestion, { multiline: true });
+      field(form, '适用条件', 'applicability', initial.applicability, { max: 1000 });
+      field(form, '建议执行步骤', 'step', initial.step, { max: 500 });
+      field(form, '匹配标签（用逗号分隔，可选）', 'tags', (initial.tags ?? []).join('，'), { required: false, max: 500 });
+      field(form, '排除标签（匹配时隐藏，可选）', 'exclusions', (initial.exclusions ?? []).join('，'), { required: false, max: 500 });
       return (values) => ({ record: {
         title: values.get('title'), suggestion: values.get('suggestion'), applicability: values.get('applicability'),
         step: values.get('step'), tags: tagsFor(values.get('tags')), exclusions: tagsFor(values.get('exclusions'))
@@ -330,7 +362,7 @@ export function createFeedbackUI({ root, workspace, revision, write, announce, g
       const version = currentVersion(asset);
       const row = make('article', undefined, 'gt-feedback-entry');
       row.append(button(version.title + ' · V' + version.number, 'gt-path', () => viewAsset(asset, version)));
-      row.append(make('p', '来自 ' + version.source.actionTitle + ' · ' + version.applicability, 'gt-small'));
+      row.append(make('p', '来自 ' + version.source.actionTitle + ' · ' + (asset.paused ? '已暂停推荐 · ' : '') + version.applicability, 'gt-small'));
       content.append(row);
     }
     if (!content.children.length) content.append(make('p', '归档行动后，可在行动详情中提炼第一条经验。'));

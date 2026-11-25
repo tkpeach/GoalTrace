@@ -243,29 +243,32 @@ function feedbackEvent(workspace, type, aggregateId, refs, operationId) {
 }
 
 export function feedbackOperation(command) {
-  if (!['createFeedback', 'applyFeedback', 'validateFeedback'].includes(command?.type) &&
+  if (!['createFeedback', 'reviseFeedback', 'setFeedbackPaused', 'applyFeedback', 'validateFeedback'].includes(command?.type) &&
       !(command?.type === 'move' && command.feedbackReviews !== undefined)) return null;
   const operationId = id(command.operationId);
   return { id: operationId, hash: createHash('sha256').update(JSON.stringify(command)).digest('hex') };
 }
 
-function createFeedback(workspace, action, command) {
-  requireValue(action.state === 'archive' && action.summary, '归档后才能提炼反馈。');
-  const record = object(command.record, '反馈');
+function feedbackVersion(input, source, number) {
+  const record = object(input, '反馈');
   const tags = parseTags(record.tags);
   const exclusions = parseTags(record.exclusions);
   requireValue(!tags.some((tag) => exclusions.includes(tag)), '匹配标签与排除标签不能相同。');
-  const key = randomUUID();
-  const versionId = randomUUID();
-  const source = {
-    actionId: action.id, actionTitle: action.title, actionVersion: action.version, archivedAt: action.archivedAt,
-    links: [...action.links], summary: { ...action.summary }
-  };
-  const version = {
-    id: versionId, number: 1, at: now(), title: text(record.title, '经验标题', 160),
+  return {
+    id: randomUUID(), number, at: now(), title: text(record.title, '经验标题', 160),
     suggestion: text(record.suggestion, '核心建议', 2000), applicability: text(record.applicability, '适用条件', 1000),
     step: text(record.step, '建议执行步骤', 500), tags, exclusions, source
   };
+}
+
+function createFeedback(workspace, action, command) {
+  requireValue(action.state === 'archive' && action.summary, '归档后才能提炼反馈。');
+  const key = randomUUID();
+  const version = feedbackVersion(command.record, {
+    actionId: action.id, actionTitle: action.title, actionVersion: action.version, archivedAt: action.archivedAt,
+    links: [...action.links], summary: { ...action.summary }
+  }, 1);
+  const versionId = version.id;
   workspace.feedback.assets.push({ id: key, currentVersionId: versionId, versions: [version] });
   feedbackEvent(workspace, 'FeedbackConfirmed', key, { actionId: action.id, versionId }, command.operationId);
   return key;
@@ -276,6 +279,7 @@ function applyFeedback(workspace, action, command) {
   const asset = get(workspace.feedback.assets, id(command.feedbackId));
   const version = asset && get(asset.versions, id(command.versionId));
   requireValue(version && asset.currentVersionId === version.id, '经验版本已变化，请从详情重新打开。');
+  requireValue(!asset.paused, '这条经验已暂停推荐。');
   requireValue(version.source.actionId !== action.id, '请选择另一项行动采用这条经验。');
   requireValue(!version.exclusions.some((tag) => action.tags?.includes(tag)), '该行动的标签命中此经验的排除条件。');
   requireValue(!workspace.feedback.applications.some((row) => row.actionId === action.id && row.versionId === version.id),
@@ -365,6 +369,25 @@ export function mutate(workspace, command) {
     workspace.nodes.push(...newNodes);
     workspace.actions.push(...newActions);
     return { nodes: newNodes.length, actions: newActions.length, skipped: skipped.length, updatedGoals: updatedGoals.length };
+  }
+
+  if (type === 'reviseFeedback' || type === 'setFeedbackPaused') {
+    const asset = get(workspace.feedback.assets, id(command.feedbackId));
+    const previous = asset && get(asset.versions, id(command.versionId));
+    requireValue(previous && previous.id === asset.currentVersionId, '经验版本已变化，请从详情重新打开。');
+    if (type === 'reviseFeedback') {
+      const version = feedbackVersion(command.record, previous.source, previous.number + 1);
+      asset.versions.push(version);
+      asset.currentVersionId = version.id;
+      feedbackEvent(workspace, 'FeedbackRevised', asset.id,
+        { previousVersionId: previous.id, versionId: version.id }, command.operationId);
+    } else {
+      requireValue(typeof command.paused === 'boolean', '请选择推荐状态。');
+      asset.paused = command.paused;
+      feedbackEvent(workspace, asset.paused ? 'FeedbackPaused' : 'FeedbackResumed', asset.id,
+        { versionId: previous.id }, command.operationId);
+    }
+    return asset.id;
   }
 
   if (type === 'confirmDraft') {

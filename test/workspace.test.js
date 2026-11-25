@@ -356,6 +356,32 @@ test('反馈闭环保留来源快照、采用版本、步骤变化和正反证�
     for (const [effect, evidence] of [['positive', '建议更集中。'], ['negative', '复杂问题需要额外时间。']]) {
       write({ type: 'validateFeedback', actionId, applicationId, operationId: 'evaluate-' + effect, effect, evidence });
     }
+    const nextActionId = write({ type: 'saveAction', record: {
+      title: '第三轮访谈', links: ['p-faq'], tags: ['访谈', '复杂']
+    } }).result;
+    const nextMatch = (overrides) => match({ id: nextActionId, state: 'plan', tags: ['访谈', '复杂'], ...overrides });
+    assert.equal(nextMatch()[0].evidenceNote, '产生负面影响 1 次');
+    for (const [effect, label] of [['partial', '部分有效'], ['neutral', '没有明显影响'], ['unknown', '无法判断']]) {
+      write({ type: 'validateFeedback', actionId, applicationId, operationId: 'supplement-' + effect,
+        effect, evidence: '补充观察' });
+      assert.equal(nextMatch()[0].evidenceNote, label + ' 1 次');
+    }
+    const revise = { type: 'reviseFeedback', feedbackId, versionId, operationId: 'revise-1',
+      record: { ...create.record, applicability: '常规多人访谈', exclusions: ['例行', '复杂'] } };
+    const revised = write(revise);
+    const newVersion = revised.workspace.feedback.assets[0].versions[1];
+    assert.equal(store.write(revision - 1, revise).revision, revision);
+    assert.equal(newVersion.number, 2);
+    assert.deepEqual(nextMatch(), []);
+    assert.equal(nextMatch({ tags: ['访谈'] })[0].version.id, newVersion.id);
+    assert.equal(nextMatch({ tags: ['访谈'] })[0].evidenceNote, '尚无效果评价');
+    assert.throws(() => write({ ...apply, actionId: nextActionId, operationId: 'apply-stale' }), /版本已变化/);
+    const toggle = { type: 'setFeedbackPaused', feedbackId, versionId: newVersion.id, paused: true, operationId: 'pause' };
+    write(toggle);
+    assert.deepEqual(nextMatch({ tags: ['访谈'] }), []);
+    assert.throws(() => write({ ...apply, actionId: nextActionId, versionId: newVersion.id, operationId: 'apply-paused' }), /暂停/);
+    write({ ...toggle, paused: false, operationId: 'resume' });
+    assert.equal(nextMatch({ tags: ['访谈'] })[0].version.id, newVersion.id);
     write({ type: 'move', actionId: 'a-feedback', state: 'doing', reason: '补做验证' });
     write({ type: 'move', actionId: 'a-feedback', state: 'archive', reason: '补做完毕',
       summary: { result: '增加了新的原始总结。' } });
@@ -369,11 +395,14 @@ test('反馈闭环保留来源快照、采用版本、步骤变化和正反证�
     const asset = workspace.feedback.assets.find((item) => item.id === feedbackId);
     const application = workspace.feedback.applications[0];
     assert.equal(asset.versions[0].source.summary.result, '预计半小时，实际花费九十分钟。');
+    assert.equal(asset.versions.length, 2);
+    assert.equal(asset.versions[0].applicability, '多人访谈');
+    assert.equal(asset.versions[1].applicability, '常规多人访谈');
     assert.equal(application.versionId, versionId);
     assert.deepEqual(application.context.links, ['p-faq']);
     assert.deepEqual(application.before, ['整理反馈']);
     assert.deepEqual(application.after, ['整理反馈', '先列出三个核心问题']);
-    assert.deepEqual(workspace.feedback.validations.map((row) => row.effect), ['deferred', 'positive', 'negative']);
+    assert.deepEqual(workspace.feedback.validations.map((row) => row.effect), ['deferred', 'positive', 'negative', 'partial', 'neutral', 'unknown']);
     assert.ok(workspace.feedback.events.some((row) => row.type === 'FeedbackValidated'));
     assert.ok(!JSON.stringify(workspace.feedback.events).includes('复杂问题需要额外时间'));
     assert.equal(workspace.actions.find((row) => row.id === actionId).state, 'archive');
