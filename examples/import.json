@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "nodes": [
+    {
+      "id": "g-onboarding",
+      "kind": "goal",
+      "title": "加快新人上手"
+    },
+    {
+      "id": "p-guide",
+      "kind": "plan",
+      "parentId": "g-onboarding",
+      "title": "改版入职指南"
+    },
+    {
+      "id": "g-support",
+      "kind": "goal",
+      "title": "减少重复答疑"
+    },
+    {
+      "id": "p-faq",
+      "kind": "plan",
+      "parentId": "g-support",
+      "title": "整理常见问题"
+    }
+  ],
+  "actions": [
+    {
+      "id": "a-feedback",
+      "title": "汇总新人访谈反馈",
+      "description": "整理已完成的新人访谈。标出可以立即补充到入职手册和常见问题中的内容。",
+      "state": "plan",
+      "links": [
+        "p-guide",
+        "p-faq"
+      ]
+    },
+    {
+      "id": "a-outline",
+      "title": "起草指南目录",
+      "state": "doing",
+      "links": [
+        "p-guide"
+      ],
+      "progress": [
+        {
+          "id": "progress-week-one",
+          "at": "2026-11-25T09:00:00+08:00",
+          "body": "已整理第一周的指引。"
+        }
+      ]
+    },
+    {
+      "id": "a-questions",
+      "title": "核对常见问题清单",
+      "state": "review",
+      "links": [
+        "p-faq"
+      ],
+      "summary": {
+        "at": "2026-11-25T09:10:00+08:00",
+        "result": "已核对现有的常见问题。",
+        "next": "下一轮补充权限申请的说明。"
+      }
+    }
+  ]
+}

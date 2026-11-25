@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="goaltrace-token" content="__GOALTRACE_TOKEN__">
+  <title>GoalTrace</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/workspace.js"></script>
+</head>
+<body>
+<div id="gt-workspace">
+  <div class="gt-shell">
+    <nav class="gt-tree" aria-label="工作区导航">
+      <div class="gt-brand">
+        <span class="gt-mark" aria-hidden="true">↗</span>
+        <div><span class="gt-brand-name">GoalTrace</span><span class="gt-small">个人工作区</span></div>
+      </div>
+      <button type="button" data-plans aria-pressed="false">计划总览</button>
+      <button type="button" data-all aria-pressed="true">全部行动</button>
+      <h3>目标导航</h3>
+      <ul data-tree></ul>
+    </nav>
+    <main class="gt-main">
+      <header class="gt-heading">
+        <div>
+          <p class="gt-small" data-view-label>行动看板</p>
+          <h2 data-scope-title tabindex="-1">全部行动</h2>
+          <p class="gt-small gt-context" data-breadcrumb hidden></p>
+          <p class="gt-small gt-context" data-scope-description hidden></p>
+          <button class="gt-secondary gt-context" type="button" data-source-action hidden>查看来源行动</button>
+          <details class="gt-context gt-small" data-legacy-notes hidden>
+            <summary>原阶段目标</summary>
+            <ul data-legacy-list></ul>
+          </details>
+        </div>
+        <div class="gt-controls">
+          <button class="gt-secondary" type="button" data-import>导入</button>
+          <button class="gt-secondary" type="button" data-node>新建目标或计划</button>
+          <button class="gt-secondary" type="button" data-edit-node hidden>编辑当前节点</button>
+          <button class="gt-action" type="button" data-create>新建行动</button>
+        </div>
+      </header>
+      <p class="gt-message gt-small" aria-live="polite">正在读取工作区…</p>
+      <section data-plan-view aria-label="所有具体计划" hidden>
+        <p class="gt-empty-plans gt-small" data-plan-empty hidden>暂无具体计划。可通过「新建目标或计划」添加。</p>
+        <div class="gt-plan-sheet" data-plan-sheet hidden>
+          <table class="gt-plan-table" aria-label="具体计划及行动状态">
+            <thead>
+              <tr>
+                <th scope="col">具体计划</th>
+                <th scope="col">所属目标</th>
+                <th scope="col" data-status="plan"><span class="gt-state">计划</span></th>
+                <th scope="col" data-status="doing"><span class="gt-state">执行</span></th>
+                <th scope="col" data-status="review"><span class="gt-state">总结</span></th>
+                <th scope="col" data-status="archive"><span class="gt-state">归档</span></th>
+                <th scope="col" class="gt-plan-number">行动数</th>
+              </tr>
+            </thead>
+            <tbody data-plan-rows></tbody>
+          </table>
+        </div>
+      </section>
+      <section data-action-view aria-label="行动看板" hidden>
+        <div class="gt-board-tools">
+          <label class="gt-small" for="gt-date-filter">计划日期</label>
+          <select class="gt-field" id="gt-date-filter">
+            <option value="all">全部日期</option>
+            <option value="today">今天</option>
+            <option value="overdue">已逾期</option>
+          </select>
+        </div>
+        <p class="gt-small" data-empty-filter hidden>没有符合当前日期筛选的行动。切换到「全部日期」可查看。</p>
+        <section class="gt-repair" data-repair hidden>
+          <h3>历史行动待补关联</h3>
+          <p class="gt-small">选择行动并关联目标后，即可回到看板。</p>
+          <div class="gt-controls" data-repair-actions></div>
+        </section>
+        <div class="gt-board" aria-label="行动状态列">
+          <section class="gt-lane" data-lane="plan"><h3><span class="gt-state">计划</span><span class="gt-count">0</span></h3><div data-cards></div></section>
+          <section class="gt-lane" data-lane="doing"><h3><span class="gt-state">执行</span><span class="gt-count">0</span></h3><div data-cards></div></section>
+          <section class="gt-lane" data-lane="review"><h3><span class="gt-state">总结</span><span class="gt-count">0</span></h3><div data-cards></div></section>
+          <section class="gt-lane" data-lane="archive"><h3><span class="gt-state">归档</span><span class="gt-count">0</span></h3><div data-cards></div></section>
+        </div>
+        <article class="gt-detail" aria-labelledby="gt-detail-title" hidden>
+          <div class="gt-detail-top">
+            <div class="gt-detail-name"><h3 id="gt-detail-title"></h3><span class="gt-state" data-detail-status></span></div>
+            <div class="gt-move">
+              <button class="gt-secondary" type="button" data-edit-action>编辑行动</button>
+              <label class="gt-small" for="gt-move">移动到</label><select class="gt-field" id="gt-move"></select>
+            </div>
+          </div>
+          <div class="gt-detail-body">
+            <section>
+              <p class="gt-line" data-description hidden></p>
+              <p class="gt-small gt-line" data-date hidden></p>
+              <h3>关联路径</h3>
+              <div data-paths></div>
+              <details class="gt-meta gt-small" data-history-box hidden>
+                <summary>状态历史</summary>
+                <ul class="gt-status-history" data-status-history></ul>
+              </details>
+            </section>
+            <section>
+              <h3>进展与总结</h3>
+              <p class="gt-small gt-detail-feedback" data-detail-feedback aria-live="polite"></p>
+              <p class="gt-small" data-archived-hint hidden>要修改行动、进展或总结，请先用「移动到」重新打开行动。</p>
+              <ul class="gt-history gt-small" data-progress></ul>
+              <div data-note-box>
+                <label for="gt-note" class="gt-small gt-note-label">追加进展</label>
+                <textarea class="gt-field" id="gt-note" rows="2" maxlength="10000" autocomplete="off"></textarea>
+                <div class="gt-controls"><button class="gt-secondary" type="button" data-save-note>添加进展</button></div>
+              </div>
+              <div class="gt-summary" data-summary-box hidden>
+                <details class="gt-saved-summary" data-saved-summary hidden>
+                  <summary>已有总结与下一轮经验</summary>
+                  <p class="gt-line" data-saved-result></p>
+                  <p class="gt-line" data-saved-next></p>
+                </details>
+                <label for="gt-result" class="gt-small gt-note-label" data-result-label>实际结果</label>
+                <textarea class="gt-field" id="gt-result" rows="2" maxlength="10000" autocomplete="off"></textarea>
+                <label for="gt-next-text" class="gt-small gt-note-label" data-next-label>下一轮建议</label>
+                <textarea class="gt-field" id="gt-next-text" rows="2" maxlength="10000" autocomplete="off"></textarea>
+                <div class="gt-controls"><button class="gt-action" type="button" data-save-summary>保存总结</button></div>
+              </div>
+              <div class="gt-controls">
+                <button class="gt-action" type="button" data-next hidden>生成下一轮计划草稿</button>
+                <button class="gt-secondary" type="button" data-open-plan hidden>查看下一轮计划</button>
+              </div>
+            </section>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="gt-editor" aria-labelledby="gt-editor-title">
+    <form id="gt-editor-form" autocomplete="off">
+      <h2 id="gt-editor-title"></h2>
+      <p class="gt-small" data-editor-source hidden></p>
+      <label id="gt-kind-box">层级
+        <select class="gt-field" name="kind">
+          <option value="goal">目标</option><option value="plan">具体计划</option>
+        </select>
+      </label>
+      <label id="gt-parent-box">上级
+        <select class="gt-field" name="parentId" aria-describedby="gt-parent-hint"></select>
+        <span class="gt-small" id="gt-parent-hint" hidden></span>
+      </label>
+      <label>标题
+        <input class="gt-field" name="title" maxlength="160" required>
+      </label>
+      <label>说明
+        <textarea class="gt-field" name="description" rows="3" maxlength="10000"></textarea>
+      </label>
+      <label id="gt-due-box">计划日期
+        <input class="gt-field" name="dueDate" type="date">
+      </label>
+      <fieldset id="gt-links-box" hidden><legend>关联目标或计划（必选）</legend><div data-link-options></div></fieldset>
+      <p class="gt-error" data-editor-error role="alert"></p>
+      <div class="gt-controls">
+        <button type="submit" class="gt-action" data-editor-submit>保存</button>
+        <button type="button" class="gt-secondary" data-editor-cancel>取消</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="gt-transition" aria-labelledby="gt-transition-title">
+    <form id="gt-transition-form" autocomplete="off">
+      <h2 id="gt-transition-title">确认状态变化</h2>
+      <p class="gt-line" data-transition-action></p>
+      <p class="gt-small" data-transition-route></p>
+      <div data-archive-summary hidden>
+        <p class="gt-small" data-archive-append-hint hidden>已保留上次总结。请补充本次实际结果和归档理由，下一轮经验可选。</p>
+        <label for="gt-archive-result" data-archive-result-label>实际结果（必填）</label>
+        <textarea class="gt-field" id="gt-archive-result" rows="2" maxlength="10000"></textarea>
+        <label for="gt-archive-next" data-archive-next-label>下一轮建议</label>
+        <textarea class="gt-field" id="gt-archive-next" rows="2" maxlength="10000"></textarea>
+      </div>
+      <label for="gt-reason">进展变化或变更理由（必填）</label>
+      <textarea class="gt-field" id="gt-reason" rows="3" maxlength="1000" required
+                aria-describedby="gt-transition-hint"></textarea>
+      <p class="gt-small" id="gt-transition-hint"></p>
+      <p class="gt-error" data-transition-error role="alert"></p>
+      <div class="gt-controls">
+        <button type="submit" class="gt-action" data-transition-submit>确认移动</button>
+        <button type="button" class="gt-secondary" data-transition-cancel>取消</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="gt-import" aria-labelledby="gt-import-title">
+    <h2 id="gt-import-title">导入工作记录</h2>
+    <p class="gt-small">选择符合 GoalTrace 模板的 JSON 文件，预览后确认写入。</p>
+    <input id="gt-import-file" class="gt-field" type="file" accept=".json,application/json" aria-label="选择 JSON 文件">
+    <p class="gt-error" data-import-error role="alert"></p>
+    <p data-import-count aria-live="polite"></p>
+    <ul class="gt-import-list" data-import-items hidden></ul>
+    <div class="gt-controls">
+      <button class="gt-action" type="button" data-import-commit disabled>确认导入</button>
+      <button class="gt-secondary" type="button" data-import-cancel>关闭</button>
+    </div>
+  </dialog>
+</div>
+</body>
+</html>

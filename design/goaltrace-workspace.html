@@ -1,0 +1,417 @@
+<style>
+#gt-workspace {
+  color-scheme: light dark;
+  --paper: light-dark(#ffffff, #191b23);
+  --canvas: light-dark(#f7f8fc, #14161e);
+  --column: light-dark(#eff1f7, #20232e);
+  --ink: light-dark(#202337, #f0f1f8);
+  --quiet: light-dark(#586179, #adb4c9);
+  --line: light-dark(#dce0ec, #383e51);
+  --accent: light-dark(#5142c1, #b8aeff);
+  --soft: light-dark(#eeebff, #30294d);
+  --action: light-dark(#5142c1, #b8aeff);
+  --action-ink: light-dark(#ffffff, #211a42);
+  --sidebar: #23263b;
+  --sidebar-ink: #f5f3ff;
+  --sidebar-quiet: #b8bed5;
+  --sidebar-line: #454a64;
+  --sidebar-active: #414263;
+  --shadow: light-dark(#252a4b12, #00000032);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: clip;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+}
+#gt-workspace * { box-sizing: border-box; }
+#gt-workspace [hidden] { display: none; }
+#gt-workspace h2, #gt-workspace h3, #gt-workspace p { margin: 0; }
+#gt-workspace h2 { font-size: clamp(23px, 3.3vw, 34px); line-height: 1.2; font-weight: 730; }
+#gt-workspace h3 { font-size: 14px; font-weight: 680; }
+#gt-workspace button, #gt-workspace textarea, #gt-workspace select { font: inherit; color: inherit; }
+#gt-workspace button { cursor: pointer; }
+#gt-workspace :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#gt-workspace .gt-shell { display: grid; grid-template-columns: minmax(174px, 22%) minmax(0, 1fr); }
+#gt-workspace .gt-tree { padding: 19px 13px; background: var(--sidebar); color: var(--sidebar-ink); }
+#gt-workspace .gt-brand { display: flex; align-items: center; gap: 10px; margin: 0 5px 23px; }
+#gt-workspace .gt-mark {
+  display: grid; place-items: center; flex: 0 0 34px; height: 34px;
+  border-radius: 10px; background: #b9abff; color: #262044;
+  font-size: 19px; font-weight: 780;
+}
+#gt-workspace .gt-brand-name { display: block; font-size: 17px; font-weight: 730; line-height: 1.25; }
+#gt-workspace .gt-small { color: var(--quiet); font-size: 12px; }
+#gt-workspace .gt-tree .gt-small { color: var(--sidebar-quiet); }
+#gt-workspace .gt-tree h3 { margin: 16px 8px 5px; color: var(--sidebar-quiet); font-size: 12px; }
+#gt-workspace .gt-tree ul { list-style: none; margin: 0; padding-left: 8px; }
+#gt-workspace .gt-tree > ul { padding-left: 0; }
+#gt-workspace .gt-tree li > ul { margin: 1px 0 5px 9px; border-left: 1px solid var(--sidebar-line); }
+#gt-workspace .gt-tree > ul > li + li { margin-top: 8px; }
+#gt-workspace .gt-tree button {
+  background: transparent; border: 1px solid transparent; text-align: left;
+  padding: 6px 8px; width: 100%; border-radius: 8px; line-height: 1.35;
+}
+#gt-workspace .gt-tree button:hover { background: #343853; }
+#gt-workspace .gt-tree button[aria-pressed=true] { background: var(--sidebar-active); border-color: #7376a1; font-weight: 650; }
+#gt-workspace .gt-tree button:focus-visible { outline-color: #c1b5ff; }
+#gt-workspace .gt-tree [data-scope=all] { min-height: 36px; }
+#gt-workspace .gt-tree small { display: block; font-size: 11px; color: var(--sidebar-quiet); margin-bottom: 2px; }
+#gt-workspace .gt-main { background: var(--canvas); padding: clamp(14px, 3vw, 30px); min-width: 0; }
+#gt-workspace .gt-heading { margin-bottom: 22px; }
+#gt-workspace .gt-heading .gt-small { margin-bottom: 6px; }
+#gt-workspace .gt-heading .gt-context { margin: 7px 0 0; }
+#gt-workspace .gt-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+#gt-workspace [data-status=plan], #gt-workspace [data-lane=plan] {
+  --state-fill: light-dark(#e4e8f2, #353c51); --state-ink: light-dark(#414d69, #d5def9);
+}
+#gt-workspace [data-status=doing], #gt-workspace [data-lane=doing] {
+  --state-fill: light-dark(#dfe7ff, #293a62); --state-ink: light-dark(#2c48a4, #c3d3ff);
+}
+#gt-workspace [data-status=review], #gt-workspace [data-lane=review] {
+  --state-fill: light-dark(#ffebcf, #4d3820); --state-ink: light-dark(#825017, #ffd39c);
+}
+#gt-workspace [data-status=archive], #gt-workspace [data-lane=archive] {
+  --state-fill: light-dark(#ddf1e8, #254438); --state-ink: light-dark(#235c49, #afe5cf);
+}
+#gt-workspace .gt-lane {
+  min-width: 0; min-height: 173px; background: var(--column);
+  border: 1px solid var(--line); border-radius: 12px; padding: 9px;
+}
+#gt-workspace .gt-lane.gt-target { border: 1px dashed var(--accent); }
+#gt-workspace .gt-lane.gt-over { border-style: solid; background: var(--soft); }
+#gt-workspace .gt-lane h3 { display: flex; justify-content: space-between; gap: 5px; align-items: center; }
+#gt-workspace .gt-state {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px;
+  background: var(--state-fill); color: var(--state-ink); font-size: 12px; font-weight: 690;
+}
+#gt-workspace .gt-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+#gt-workspace .gt-count { color: var(--quiet); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#gt-workspace .gt-card {
+  display: block; position: relative; width: 100%; min-height: 75px; margin-top: 8px;
+  background: var(--paper); border: 1px solid var(--line); text-align: left; border-radius: 9px;
+  padding: 10px 22px 10px 9px; overflow-wrap: anywhere; box-shadow: 0 2px 5px var(--shadow); cursor: grab;
+}
+#gt-workspace .gt-card:hover { border-color: var(--accent); }
+#gt-workspace .gt-card:active { cursor: grabbing; }
+#gt-workspace .gt-card::after {
+  content: ""; position: absolute; top: 13px; right: 8px; width: 8px; height: 13px;
+  background: radial-gradient(circle, var(--quiet) 1px, transparent 1.25px) 0 0 / 4px 4px;
+}
+#gt-workspace .gt-card span { display: block; }
+#gt-workspace .gt-card-title { font-weight: 680; line-height: 1.4; }
+#gt-workspace .gt-card .gt-small { margin-top: 5px; }
+#gt-workspace .gt-card[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent), 0 2px 5px var(--shadow); padding-left: 11px; }
+#gt-workspace .gt-card[aria-pressed=true] .gt-small { color: var(--accent); }
+#gt-workspace .gt-empty { padding: 14px 2px; text-align: center; }
+#gt-workspace .gt-detail {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--paper);
+  box-shadow: 0 3px 12px var(--shadow); margin-top: 14px; overflow: clip;
+}
+#gt-workspace .gt-detail-top {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--line); padding: 13px 15px; gap: 8px 14px;
+}
+#gt-workspace .gt-detail-top h3 { font-size: 17px; overflow-wrap: anywhere; }
+#gt-workspace .gt-detail-name, #gt-workspace .gt-move { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+#gt-workspace .gt-detail-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+#gt-workspace .gt-detail-body section { min-width: 0; padding: 13px 15px 15px; overflow-wrap: anywhere; }
+#gt-workspace .gt-detail-body section + section { border-left: 1px solid var(--line); }
+#gt-workspace .gt-detail-body h3 { margin-bottom: 5px; }
+#gt-workspace .gt-path {
+  display: block; width: 100%; background: var(--canvas); border: 1px solid var(--line);
+  border-radius: 7px; padding: 6px 8px; margin-top: 6px; text-align: left; color: var(--accent); font-size: 12px;
+}
+#gt-workspace .gt-path:hover { border-color: var(--accent); }
+#gt-workspace .gt-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#gt-workspace .gt-field { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--paper); max-width: 100%; }
+#gt-workspace textarea.gt-field { display: block; width: 100%; margin-top: 5px; resize: vertical; }
+#gt-workspace .gt-action {
+  padding: 6px 11px; border-radius: 7px; background: var(--action);
+  color: var(--action-ink); border: 1px solid transparent; font-weight: 620;
+}
+#gt-workspace .gt-message:not(:empty) { margin: 8px 0 0; color: var(--accent); }
+#gt-workspace .gt-history { padding-left: 17px; margin: 4px 0; }
+#gt-workspace [data-draft] { margin-top: 6px; }
+
+@media (max-width: 720px) {
+  #gt-workspace .gt-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 550px) {
+  #gt-workspace .gt-detail-body { grid-template-columns: 1fr; }
+  #gt-workspace .gt-detail-body section + section { border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 460px) {
+  #gt-workspace .gt-shell { grid-template-columns: 1fr; }
+  #gt-workspace .gt-tree > ul { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #gt-workspace .gt-tree > ul > li + li { margin-top: 0; }
+  #gt-workspace .gt-brand { margin-bottom: 12px; }
+  #gt-workspace .gt-lane { min-height: 125px; }
+}
+@media (pointer: coarse) {
+  #gt-workspace button, #gt-workspace select { min-height: 44px; }
+  #gt-workspace textarea { font-size: 16px; }
+}
+</style>
+
+
+<div id="gt-workspace" lang="zh-CN">
+  <div class="gt-shell">
+    <nav class="gt-tree" aria-label="目标导航">
+      <div class="gt-brand">
+        <span class="gt-mark" aria-hidden="true">↗</span>
+        <div><span class="gt-brand-name">GoalTrace</span><span class="gt-small">个人工作区</span></div>
+      </div>
+      <button type="button" data-scope="all" aria-pressed="true">全部行动</button>
+      <h3>目标导航</h3>
+      <ul>
+        <li><button type="button" data-scope="g1"><small>长期目标</small>加快新人上手</button>
+          <ul><li><button type="button" data-scope="s1"><small>阶段目标</small>两周内独立上手</button>
+            <ul><li><button type="button" data-scope="p1"><small>具体计划</small>改版入职指南</button></li></ul>
+          </li></ul>
+        </li>
+        <li><button type="button" data-scope="g2"><small>长期目标</small>减少重复答疑</button>
+          <ul><li><button type="button" data-scope="s2"><small>阶段目标</small>覆盖高频问题</button>
+            <ul><li><button type="button" data-scope="p2"><small>具体计划</small>整理常见问题</button></li></ul>
+          </li></ul>
+        </li>
+      </ul>
+    </nav>
+    <main class="gt-main">
+      <header class="gt-heading">
+        <p class="gt-small">行动看板</p>
+        <h2 data-scope-title>全部行动</h2>
+        <p class="gt-small gt-context" data-breadcrumb hidden></p>
+      </header>
+      <div class="gt-board" aria-label="行动状态列">
+        <section class="gt-lane" data-lane="plan"><h3><span class="gt-state">计划</span><span class="gt-count"></span></h3><div data-cards></div></section>
+        <section class="gt-lane" data-lane="doing"><h3><span class="gt-state">执行</span><span class="gt-count"></span></h3><div data-cards></div></section>
+        <section class="gt-lane" data-lane="review"><h3><span class="gt-state">总结</span><span class="gt-count"></span></h3><div data-cards></div></section>
+        <section class="gt-lane" data-lane="archive"><h3><span class="gt-state">归档</span><span class="gt-count"></span></h3><div data-cards></div></section>
+      </div>
+      <p class="gt-message gt-small" aria-live="polite"></p>
+      <div class="gt-detail">
+        <div class="gt-detail-top">
+          <div class="gt-detail-name"><h3 data-title></h3><span class="gt-state" data-detail-status></span></div>
+          <div class="gt-move"><label class="gt-small" for="gt-move">移动到</label><select class="gt-field" id="gt-move"></select></div>
+        </div>
+        <div class="gt-detail-body">
+          <section>
+            <h3>关联路径</h3>
+            <div data-paths></div>
+          </section>
+          <section>
+            <h3 data-note-title></h3>
+            <ul class="gt-history gt-small" data-history hidden></ul>
+            <label class="gt-small" for="gt-note" data-note-label></label>
+            <textarea class="gt-field" id="gt-note" rows="2"></textarea>
+            <div class="gt-controls">
+              <button class="gt-action" type="button" data-save></button>
+              <button class="gt-action" type="button" data-next hidden>生成下一轮计划草稿</button>
+            </div>
+            <p class="gt-small" data-draft hidden></p>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('gt-workspace');
+  const find = (selector) => root.querySelector(selector);
+  const labels = { plan: '计划', doing: '执行', review: '总结', archive: '归档' };
+  const paths = [
+    { ids: ['g1', 's1', 'p1'], names: ['加快新人上手', '两周内独立上手', '改版入职指南'] },
+    { ids: ['g2', 's2', 'p2'], names: ['减少重复答疑', '覆盖高频问题', '整理常见问题'] }
+  ];
+  const actions = [
+    { id: 'feedback', title: '汇总新人访谈反馈', state: 'plan', links: [0, 1], progress: [] },
+    { id: 'outline', title: '起草指南目录', state: 'doing', links: [0], progress: ['已整理第一周的指引。'] },
+    { id: 'questions', title: '核对常见问题清单', state: 'review', links: [1], progress: [], summary: '已核对现有问题。下一轮补充权限申请的说明。' }
+  ];
+  const lanes = [...root.querySelectorAll('[data-lane]')];
+  const move = find('#gt-move');
+  const note = find('#gt-note');
+  const message = find('.gt-message');
+  let scope = 'all';
+  let selected = actions[0];
+  let dragged = null;
+  const drafts = new Map();
+
+  for (const [value, label] of Object.entries(labels)) {
+    move.add(new Option(label, value));
+  }
+
+  function matches(action) {
+    return scope === 'all' || action.links.some((index) => paths[index].ids.includes(scope));
+  }
+
+  function renderBoard() {
+    for (const lane of lanes) {
+      const items = actions.filter((action) => matches(action) && action.state === lane.dataset.lane);
+      lane.querySelector('.gt-count').textContent = items.length;
+      const cards = lane.querySelector('[data-cards]');
+      cards.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'gt-small gt-empty';
+        empty.textContent = '暂无行动';
+        cards.append(empty);
+      }
+      for (const action of items) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'gt-card';
+        card.draggable = true;
+        card.setAttribute('aria-pressed', String(action === selected));
+        const title = document.createElement('span');
+        title.className = 'gt-card-title';
+        title.textContent = action.title;
+        const relations = document.createElement('span');
+        relations.className = 'gt-small';
+        relations.textContent = action.links.length + ' 条关联路径';
+        card.append(title, relations);
+        card.addEventListener('click', () => {
+          select(action);
+          for (const other of root.querySelectorAll('.gt-card')) {
+            other.setAttribute('aria-pressed', String(other === card));
+          }
+        });
+        card.addEventListener('dragstart', (event) => {
+          dragged = action;
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', action.id);
+          for (const target of lanes) {
+            target.classList.toggle('gt-target', target.dataset.lane !== action.state);
+          }
+        });
+        card.addEventListener('dragend', endDrag);
+        cards.append(card);
+      }
+    }
+  }
+
+  function select(action) {
+    selected = action;
+    renderDetail();
+  }
+
+  function renderDetail() {
+    const detail = find('.gt-detail');
+    detail.hidden = !selected;
+    if (!selected) return;
+    const archived = selected.state === 'archive';
+    const summaryMode = selected.state === 'review' || archived;
+    const draftKey = selected.id + (summaryMode ? ':summary' : ':progress');
+    find('[data-title]').textContent = selected.title;
+    const status = find('[data-detail-status]');
+    status.dataset.status = selected.state;
+    status.textContent = labels[selected.state];
+    move.value = selected.state;
+    const pathList = find('[data-paths]');
+    pathList.replaceChildren();
+    for (const index of selected.links) {
+      const path = paths[index];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'gt-path';
+      button.textContent = path.names.join(' › ');
+      button.addEventListener('click', () => setScope(path.ids[2]));
+      pathList.append(button);
+    }
+    const history = find('[data-history]');
+    history.replaceChildren();
+    for (const entry of selected.progress) {
+      const item = document.createElement('li');
+      item.textContent = entry;
+      history.append(item);
+    }
+    history.hidden = !selected.progress.length;
+    find('[data-note-title]').textContent = summaryMode ? '总结' : '进展';
+    find('[data-note-label]').textContent = summaryMode ? '实际结果与后续建议' : '追加进展';
+    note.value = archived ? selected.summary : (drafts.get(draftKey) ?? (summaryMode ? selected.summary || '' : ''));
+    note.readOnly = archived;
+    note.oninput = () => drafts.set(draftKey, note.value);
+    const save = find('[data-save]');
+    save.hidden = archived;
+    save.textContent = summaryMode ? '保存总结' : '添加进展';
+    save.onclick = () => {
+      const value = note.value.trim();
+      if (!value) {
+        message.textContent = '请先填写内容。';
+        return;
+      }
+      if (summaryMode) selected.summary = value;
+      else selected.progress.push(value);
+      drafts.delete(draftKey);
+      message.textContent = summaryMode ? '已保存总结，可以归档。' : '已添加进展。';
+      renderDetail();
+    };
+    find('[data-next]').hidden = !archived;
+    const draft = find('[data-draft]');
+    draft.hidden = !archived || !selected.next;
+    draft.textContent = selected.next || '';
+  }
+
+  function setScope(value) {
+    scope = value;
+    for (const button of root.querySelectorAll('[data-scope]')) {
+      button.setAttribute('aria-pressed', String(value === button.dataset.scope));
+    }
+    const path = paths.find((item) => item.ids.includes(value));
+    const depth = path ? path.ids.indexOf(value) : 0;
+    find('[data-scope-title]').textContent = path ? path.names[depth] : '全部行动';
+    const breadcrumb = find('[data-breadcrumb]');
+    breadcrumb.hidden = depth === 0;
+    breadcrumb.textContent = depth ? path.names.slice(0, depth).join(' › ') : '';
+    if (!selected || !matches(selected)) selected = actions.find(matches);
+    renderBoard();
+    renderDetail();
+  }
+
+  function endDrag() {
+    dragged = null;
+    for (const lane of lanes) lane.classList.remove('gt-target', 'gt-over');
+  }
+
+  function changeStatus(action, destination) {
+    const changed = action.state !== destination;
+    const blocked = destination === 'archive' && (!action.summary || drafts.has(action.id + ':summary'));
+    if (changed && !blocked) action.state = destination;
+    select(action);
+    renderBoard();
+    if (blocked) message.textContent = '请先进入「总结」并保存总结，再归档。';
+    else if (changed) message.textContent = action.title + '已移到「' + labels[destination] + '」。';
+  }
+
+  for (const lane of lanes) {
+    lane.addEventListener('dragover', (event) => {
+      if (!dragged || dragged.state === lane.dataset.lane) return;
+      event.preventDefault();
+      lane.classList.add('gt-over');
+    });
+    lane.addEventListener('dragleave', (event) => {
+      if (!lane.contains(event.relatedTarget)) lane.classList.remove('gt-over');
+    });
+    lane.addEventListener('drop', (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      const action = dragged;
+      endDrag();
+      changeStatus(action, lane.dataset.lane);
+    });
+  }
+
+  for (const button of root.querySelectorAll('[data-scope]')) {
+    button.addEventListener('click', () => setScope(button.dataset.scope));
+  }
+  move.addEventListener('change', () => changeStatus(selected, move.value));
+  find('[data-next]').addEventListener('click', () => {
+    selected.next = '来源：' + selected.title + ' · ' + selected.summary;
+    message.textContent = '已生成下一轮计划草稿。';
+    renderDetail();
+  });
+  setScope('all');
+})();
+</script>

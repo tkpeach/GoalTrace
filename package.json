@@ -1,0 +1,23 @@
+{
+  "name": "goaltrace",
+  "version": "0.4.5",
+  "private": true,
+  "type": "module",
+  "description": "GoalTrace 单人目标与行动工作台",
+  "main": "app/desktop.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node app/cli.js",
+    "desktop": "electron .",
+    "test": "node --test",
+    "pack": "node app/pack.js",
+    "pack:mac": "node app/pack-macos.js",
+    "pack:win": "node app/pack.js win32 x64"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "45.5.0"
+  }
+}
