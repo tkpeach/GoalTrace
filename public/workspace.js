@@ -1,3 +1,5 @@
+import { createFeedbackUI, feedbackActionFields } from './feedback.js';
+
 const root = document.getElementById('gt-workspace');
 const find = (selector) => root.querySelector(selector);
 const token = document.querySelector('meta[name=goaltrace-token]').content;
@@ -38,6 +40,17 @@ let pendingImport;
 let pendingTransition;
 let busy = false;
 let statusError = false;
+const feedbackUI = createFeedbackUI({
+  root, workspace: () => current?.workspace, revision: () => current?.revision,
+  write, announce, make, button, formatTime: (at) => time(at).textContent,
+  goToAction(id) {
+    if (!current?.workspace.actions.some((row) => row.id === id)) return;
+    selectedId = id;
+    dateFilter.value = 'all';
+    setScope(null);
+    find('#gt-detail-title').scrollIntoView({ block: 'nearest' });
+  }
+});
 
 function make(tag, text, className) {
   const element = document.createElement(tag);
@@ -225,6 +238,8 @@ function renderBoard(visible) {
       card.append(make('span', action.title, 'gt-card-title'));
       card.append(make('span', action.links.length + ' 条关联路径', 'gt-small'));
       if (action.dueDate) card.append(make('span', action.dueDate, 'gt-small'));
+      const experience = feedbackUI.badge(action);
+      if (experience) card.append(make('span', experience, 'gt-feedback-badge'));
       card.addEventListener('dragstart', (event) => {
         if (busy) {
           announce('正在保存修改，请稍等片刻再拖动。', true);
@@ -300,6 +315,7 @@ function renderDetail(action) {
   setText('[data-date]', action.dueDate ? '计划日期 ' + action.dueDate : '');
   const paths = action.links.map((id) => button(pathName(id), 'gt-path', () => setScope(id)));
   find('[data-paths]').replaceChildren(...(paths.length ? paths : [make('p', '请为这条历史行动补关联目标。', 'gt-small')]));
+  feedbackUI.renderAction(action);
   find('[data-progress]').replaceChildren(...action.progress.map(({ at, body }) => {
     const entry = make('li');
     entry.append(time(at), make('div', body, 'gt-line'));
@@ -433,11 +449,16 @@ function requestStateChange(action, state) {
   find('[data-transition-route]').textContent = labels[action.state] + ' → ' + labels[state];
   find('#gt-transition-hint').textContent = action.state === 'archive'
     ? '写明重开原因和接下来要处理的事项。' : transitionHints[state];
+  feedbackUI.prepareArchive(action, state);
   transitionDialog.showModal();
   (archiveResult.required ? archiveResult : reasonInput).focus();
 }
 
-transitionForm.addEventListener('invalid', () => {
+transitionForm.addEventListener('invalid', (event) => {
+  if (event.target.name === 'evidence') {
+    find('[data-transition-error]').textContent = '请填写所选经验的评价依据，或选择跳过。';
+    return;
+  }
   const resultMissing = archiveResult.required && !archiveResult.value.trim();
   const resultMessage = pendingTransition?.appendSummary ? '请补充本次实际结果后再归档。' : '请填写实际结果后再归档。';
   find('[data-transition-error]').textContent = resultMissing ? resultMessage : '请填写进展变化或变更理由。';
@@ -465,6 +486,13 @@ transitionForm.addEventListener('submit', async (event) => {
     return;
   }
 
+  const reviews = feedbackUI.archiveReviews();
+  if (reviews.some((row) => row.effect !== 'deferred' && !row.evidence.trim())) {
+    errorBox.textContent = '请填写所选经验的评价依据，或选择跳过。';
+    return;
+  }
+  const reviewControls = [...find('[data-feedback-archive-reviews]').querySelectorAll('select, textarea')];
+  for (const control of reviewControls) control.disabled = true;
   transitionSubmit.disabled = true;
   transitionCancel.disabled = true;
   reasonInput.readOnly = true;
@@ -472,7 +500,13 @@ transitionForm.addEventListener('submit', async (event) => {
   archiveNext.readOnly = true;
   let stale = false;
   try {
-    const saved = await write({ type: 'move', actionId: transition.id, state: transition.to, reason, summary }, () => {
+    const command = { type: 'move', actionId: transition.id, state: transition.to, reason, summary };
+    if (reviews.length) {
+      transition.operationId ??= crypto.randomUUID();
+      command.feedbackReviews = reviews;
+      command.operationId = transition.operationId;
+    }
+    const saved = await write(command, () => {
       if (transition.needsSummary) {
         unsaved.delete(transition.id + ':result');
         unsaved.delete(transition.id + ':next');
@@ -493,7 +527,7 @@ transitionForm.addEventListener('submit', async (event) => {
     if (error.status === 409) {
       const latest = current.workspace.actions.find((action) => action.id === transition.id);
       stale = latest?.state !== transition.from || !latest?.links.length ||
-        (summary && latest.version !== transition.actionVersion);
+        ((summary || reviews.length) && latest.version !== transition.actionVersion);
       if (stale) errorBox.textContent = '行动已更新。请关闭对话框，核对最新内容后重新发起移动。';
       else {
         transition.revision = current.revision;
@@ -506,6 +540,7 @@ transitionForm.addEventListener('submit', async (event) => {
     reasonInput.readOnly = false;
     archiveResult.readOnly = false;
     archiveNext.readOnly = false;
+    for (const control of reviewControls) control.disabled = false;
   }
 });
 
@@ -646,6 +681,10 @@ function openEditor(mode, record) {
   editorFields.title.value = record?.title ?? '';
   editorFields.description.value = record?.description ?? '';
   editorFields.dueDate.value = record?.dueDate ?? '';
+  find('[data-action-context]').hidden = !isAction || repairingArchive;
+  editorFields.actionTags.value = (record?.tags ?? []).join('，');
+  editorFields.actionSteps.value = (record?.steps ?? []).join('\n');
+  feedbackUI.renderEditorPreview(editorForm, isAction && !repairingArchive, record?.id);
   editor.showModal();
   editorFields.title.focus();
 }
@@ -656,6 +695,12 @@ find('[data-edit-node]').addEventListener('click', () => openEditor('node', node
 find('[data-edit-action]').addEventListener('click', () => openEditor('action', selected()));
 find('[data-editor-cancel]').addEventListener('click', () => editor.close());
 editorFields.kind.addEventListener('change', () => refreshParents(scope));
+editorForm.addEventListener('input', (event) => {
+  if (editorContext.mode === 'action' && editorContext.record?.state !== 'archive' &&
+      ['title', 'actionTags', 'links'].includes(event.target.name)) {
+    feedbackUI.renderEditorPreview(editorForm, true, editorContext.record?.id);
+  }
+});
 editorForm.addEventListener('invalid', (event) => {
   if (event.target === editorFields.parentId) {
     find('[data-editor-error]').textContent = find('#gt-parent-hint').textContent || '请选择具体计划所属的目标。';
@@ -681,7 +726,7 @@ editorForm.addEventListener('submit', async (event) => {
       find('#gt-links-box input')?.focus();
       return;
     }
-    command = { type: 'saveAction', record: { ...value, id: record?.id, dueDate: editorFields.dueDate.value, links } };
+    command = { type: 'saveAction', record: { ...value, id: record?.id, dueDate: editorFields.dueDate.value, links, ...feedbackActionFields(editorForm) } };
   } else {
     const node = { ...value, kind: editorFields.kind.value, parentId: editorFields.parentId.value };
     command = mode === 'draft' ? { type: 'confirmDraft', draftId: record.id, record: node } :

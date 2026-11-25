@@ -8,6 +8,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { startWorkspace } from '../app/server.js';
 import { openWorkspace } from '../app/store.js';
+import { feedbackRecommendations } from '../public/feedback.js';
 
 const example = JSON.parse(await readFile(new URL('../examples/import.json', import.meta.url), 'utf8'));
 
@@ -169,7 +170,7 @@ test('旧工作区合并阶段，保留摘要、归档和旧文件重开幂等�
   try {
     const { revision, workspace } = migrated.read();
     assert.equal(revision, 5);
-    assert.equal(workspace.schemaVersion, 2);
+    assert.equal(workspace.schemaVersion, 3);
     assert.equal(workspace.nodes.find((node) => node.id === 'p-guide').parentId, 'g-onboarding');
     assert.equal(workspace.nodes.find((node) => node.id === 'g-onboarding').legacyMilestones[0].description, '验收标准');
     assert.deepEqual(workspace.actions[0].links, ['g-onboarding', 'p-faq']);
@@ -286,4 +287,123 @@ test('重开后再次归档必须追加实际结果，下一轮经验可独立�
   } finally {
     store.close();
   }
+});
+
+test('反馈闭环保留来源快照、采用版本、步骤变化和正反证据', async (t) => {
+  const filename = await temporaryFile(t);
+  const store = openWorkspace(filename);
+  let revision = 0;
+  const write = (command) => {
+    const output = store.write(revision, command);
+    revision = output.revision;
+    return output;
+  };
+
+  let actionId;
+  let feedbackId;
+  let applicationId;
+  let versionId;
+  try {
+    write({ type: 'import', data: example });
+    write({ type: 'move', actionId: 'a-feedback', state: 'archive', reason: '结束第一轮',
+      summary: { result: '预计半小时，实际花费九十分钟。' } });
+    const create = {
+      type: 'createFeedback', actionId: 'a-feedback', operationId: 'create-1',
+      record: { title: '先整理访谈主线', suggestion: '优先聚焦主线', applicability: '多人访谈',
+        step: '列出核心问题', tags: ['访谈'], exclusions: ['例行'] }
+    };
+    const created = write(create);
+    feedbackId = created.result;
+    versionId = created.workspace.feedback.assets[0].currentVersionId;
+    assert.equal(store.write(revision - 1, create).result, feedbackId);
+    assert.throws(() => store.write(revision, { ...create, record: { ...create.record, title: '改写' } }), /已提交/);
+    assert.throws(() => write({ ...create, actionId: 'a-outline', operationId: 'invalid-source' }), /归档后/);
+
+    actionId = write({ type: 'saveAction', record: {
+      title: '访谈记录第二轮', links: ['p-faq'], tags: ['访谈'], steps: ['整理反馈']
+    } }).result;
+    const match = (overrides = {}) => {
+      const { workspace } = store.read();
+      const action = workspace.actions.find((row) => row.id === actionId);
+      return feedbackRecommendations(workspace, { ...action, ...overrides });
+    };
+    assert.equal(match()[0].version.id, versionId);
+    assert.match(match()[0].reason, /匹配标签/);
+    assert.deepEqual(match({ title: '更改文件位置', tags: [] }), []);
+    assert.deepEqual(match({ tags: ['访谈', '例行'] }), []);
+
+    const apply = { type: 'applyFeedback', actionId, operationId: 'apply-1', feedbackId, versionId,
+      step: '先列出三个核心问题', method: '以三项为上限' };
+    const applied = write(apply);
+    applicationId = applied.result;
+    assert.deepEqual(applied.workspace.actions.find((row) => row.id === actionId).steps,
+      ['整理反馈', '先列出三个核心问题']);
+    assert.equal(store.write(revision - 1, apply).result, applicationId);
+    assert.throws(() => write({ ...apply, operationId: 'apply-again' }), /已采用/);
+    assert.deepEqual(match(), []);
+
+    const archive = { type: 'move', actionId, state: 'archive', reason: '完成访谈',
+      summary: { result: '获得三条可用建议。' }, operationId: 'archive-1' };
+    const wrongReview = { applicationId: 'wrong-action', effect: 'positive', evidence: '记录' };
+    assert.throws(() => write({ ...archive, feedbackReviews: [wrongReview] }), /不属于/);
+    assert.throws(() => write({ ...archive, feedbackReviews: [{ applicationId, effect: 'positive' }] }), /评价依据/);
+    assert.equal(store.read().workspace.actions.find((row) => row.id === actionId).state, 'plan');
+    assert.equal(store.read().workspace.feedback.validations.length, 0);
+
+    const deferred = { ...archive, feedbackReviews: [{ applicationId, effect: 'deferred' }] };
+    write(deferred);
+    assert.equal(store.write(revision - 1, deferred).result, actionId);
+    for (const [effect, evidence] of [['positive', '建议更集中。'], ['negative', '复杂问题需要额外时间。']]) {
+      write({ type: 'validateFeedback', actionId, applicationId, operationId: 'evaluate-' + effect, effect, evidence });
+    }
+    write({ type: 'move', actionId: 'a-feedback', state: 'doing', reason: '补做验证' });
+    write({ type: 'move', actionId: 'a-feedback', state: 'archive', reason: '补做完毕',
+      summary: { result: '增加了新的原始总结。' } });
+  } finally {
+    store.close();
+  }
+
+  const reopened = openWorkspace(filename);
+  try {
+    const { workspace } = reopened.read();
+    const asset = workspace.feedback.assets.find((item) => item.id === feedbackId);
+    const application = workspace.feedback.applications[0];
+    assert.equal(asset.versions[0].source.summary.result, '预计半小时，实际花费九十分钟。');
+    assert.equal(application.versionId, versionId);
+    assert.deepEqual(application.context.links, ['p-faq']);
+    assert.deepEqual(application.before, ['整理反馈']);
+    assert.deepEqual(application.after, ['整理反馈', '先列出三个核心问题']);
+    assert.deepEqual(workspace.feedback.validations.map((row) => row.effect), ['deferred', 'positive', 'negative']);
+    assert.ok(workspace.feedback.events.some((row) => row.type === 'FeedbackValidated'));
+    assert.ok(!JSON.stringify(workspace.feedback.events).includes('复杂问题需要额外时间'));
+    assert.equal(workspace.actions.find((row) => row.id === actionId).state, 'archive');
+  } finally {
+    reopened.close();
+  }
+});
+
+test('0.4.5 工作区只迁移一次并保留原记录', async (t) => {
+  const filename = await temporaryFile(t);
+  const setup = openWorkspace(filename);
+  const baseline = setup.write(0, { type: 'import', data: example }).workspace;
+  setup.close();
+  const legacy = { ...baseline, schemaVersion: 2 };
+  delete legacy.feedback;
+  const db = new DatabaseSync(filename);
+  db.prepare('UPDATE goaltrace_workspace SET payload = ? WHERE singleton = 1').run(JSON.stringify(legacy));
+  db.close();
+  const upgraded = openWorkspace(filename);
+  try {
+    const first = upgraded.read();
+    assert.equal(first.revision, 2);
+    assert.deepEqual(first.workspace.nodes, baseline.nodes);
+    assert.deepEqual(first.workspace.actions, baseline.actions);
+    assert.deepEqual(first.workspace.feedback.assets, []);
+    assert.equal(first.workspace.schemaVersion, 3);
+  } finally {
+    upgraded.close();
+  }
+  const reopened = openWorkspace(filename);
+  try { assert.equal(reopened.read().revision, 2); }
+  finally { reopened.close(); }
 });

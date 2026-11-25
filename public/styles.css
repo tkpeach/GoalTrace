@@ -245,3 +245,14 @@ body { margin: 0; background: light-dark(#f7f8fc, #14161e); }
 #gt-workspace .gt-saved-summary { margin: 8px 0; }
 #gt-workspace .gt-saved-summary p { margin: 4px 0; }
 #gt-workspace [data-archive-append-hint] { margin-top: 8px; }
+
+#gt-workspace .gt-action-experience { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+#gt-workspace .gt-action-experience h3:not(:first-child) { margin-top: 12px; }
+#gt-workspace .gt-feedback-entry { margin-top: 8px; padding: 8px; background: var(--canvas); border-radius: 7px; overflow-wrap: anywhere; }
+#gt-workspace .gt-feedback-entry p { margin: 4px 0; }
+#gt-workspace .gt-feedback-entry .gt-path { margin-top: 0; }
+#gt-workspace .gt-feedback-list { margin-top: 14px; }
+#gt-workspace #gt-feedback-dialog h4 { margin: 9px 0 3px; font-size: 13px; }
+#gt-workspace .gt-feedback-archive { margin: 10px 0; padding: 8px; border: 1px solid var(--line); border-radius: 7px; }
+#gt-workspace .gt-feedback-archive summary { cursor: pointer; }
+#gt-workspace .gt-feedback-badge { width: fit-content; margin-top: 6px; color: var(--accent); background: var(--soft); padding: 1px 5px; border-radius: 4px; font-size: 11px; }

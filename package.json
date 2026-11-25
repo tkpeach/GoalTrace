@@ -1,6 +1,6 @@
 {
   "name": "goaltrace",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "GoalTrace 单人目标与行动工作台",

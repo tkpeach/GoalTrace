@@ -1,7 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 export const kinds = ['goal', 'plan'];
 export const states = ['plan', 'doing', 'review', 'archive'];
+export const workspaceSchemaVersion = 3;
+const feedbackEffects = ['positive', 'partial', 'neutral', 'negative', 'unknown', 'deferred'];
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/;
 
 export class InputError extends Error {
@@ -61,12 +63,25 @@ function parseNode(raw, key) {
     title: text(title, '标题', 160), description: text(description, '说明', 10000, true), version: 1 };
 }
 
+function textList(value, label, limit, itemLength) {
+  if (value === undefined) return [];
+  requireValue(Array.isArray(value) && value.length <= limit, label + '最多 ' + limit + ' 项。');
+  return [...new Set(value.map((item) => text(item, label, itemLength)))];
+}
+
+function parseTags(value) {
+  const normalized = Array.isArray(value) ? value.map((item) => typeof item === 'string'
+    ? item.normalize('NFKC').toLowerCase() : item) : value;
+  return textList(normalized, '标签', 12, 40);
+}
+
 function parseAction(raw, key) {
   const { title, description, dueDate, links = [], state = 'plan' } = object(raw, '行动');
   requireValue(Array.isArray(links) && links.length <= 200, '关联目标格式无效或数量超过上限。');
   requireValue(states.includes(state), '行动状态无效。');
   return { id: key, title: text(title, '行动名称', 160), description: text(description, '说明', 10000, true),
     dueDate: date(dueDate), links: [...new Set(links.map(id))], state, progress: [], summary: null,
+    tags: parseTags(raw.tags), steps: textList(raw.steps, '执行步骤', 60, 500),
     history: [], archivedAt: null, version: 1 };
 }
 
@@ -99,8 +114,12 @@ function updateSummary(action, fields, at, requireResult = false) {
   };
 }
 
+function emptyFeedback() {
+  return { assets: [], applications: [], validations: [], events: [], receipts: [] };
+}
+
 export function emptyWorkspace() {
-  return { schemaVersion: 2, id: randomUUID(), nodes: [], actions: [], drafts: [] };
+  return { schemaVersion: workspaceSchemaVersion, id: randomUUID(), nodes: [], actions: [], drafts: [], feedback: emptyFeedback() };
 }
 
 function validateNode(node, nodes) {
@@ -161,12 +180,14 @@ function remapLinks(links, redirects) {
 }
 
 export function migrateWorkspace(workspace) {
-  if (workspace.schemaVersion === 2) return workspace;
+  if (workspace.schemaVersion === workspaceSchemaVersion) return workspace;
+  if (workspace.schemaVersion === 2) return { ...workspace, schemaVersion: workspaceSchemaVersion, feedback: emptyFeedback() };
   requireValue(workspace.schemaVersion === 1, '工作区版本不受支持。');
   const { nodes, redirects, notes } = flattenLegacy(workspace.nodes);
   return {
     ...workspace,
-    schemaVersion: 2,
+    schemaVersion: workspaceSchemaVersion,
+    feedback: emptyFeedback(),
     nodes: nodes.map((node) => notes.has(node.id) ? { ...node, legacyMilestones: notes.get(node.id) } : node),
     actions: workspace.actions.map((action) => ({ ...action, links: remapLinks(action.links, redirects) }))
   };
@@ -217,6 +238,87 @@ export function previewImport(workspace, input) {
   return { newNodes, newActions, skipped, updatedGoals };
 }
 
+function feedbackEvent(workspace, type, aggregateId, refs, operationId) {
+  workspace.feedback.events.push({ id: randomUUID(), type, at: now(), aggregateId, refs, operationId });
+}
+
+export function feedbackOperation(command) {
+  if (!['createFeedback', 'applyFeedback', 'validateFeedback'].includes(command?.type) &&
+      !(command?.type === 'move' && command.feedbackReviews !== undefined)) return null;
+  const operationId = id(command.operationId);
+  return { id: operationId, hash: createHash('sha256').update(JSON.stringify(command)).digest('hex') };
+}
+
+function createFeedback(workspace, action, command) {
+  requireValue(action.state === 'archive' && action.summary, '归档后才能提炼反馈。');
+  const record = object(command.record, '反馈');
+  const tags = parseTags(record.tags);
+  const exclusions = parseTags(record.exclusions);
+  requireValue(!tags.some((tag) => exclusions.includes(tag)), '匹配标签与排除标签不能相同。');
+  const key = randomUUID();
+  const versionId = randomUUID();
+  const source = {
+    actionId: action.id, actionTitle: action.title, actionVersion: action.version, archivedAt: action.archivedAt,
+    links: [...action.links], summary: { ...action.summary }
+  };
+  const version = {
+    id: versionId, number: 1, at: now(), title: text(record.title, '经验标题', 160),
+    suggestion: text(record.suggestion, '核心建议', 2000), applicability: text(record.applicability, '适用条件', 1000),
+    step: text(record.step, '建议执行步骤', 500), tags, exclusions, source
+  };
+  workspace.feedback.assets.push({ id: key, currentVersionId: versionId, versions: [version] });
+  feedbackEvent(workspace, 'FeedbackConfirmed', key, { actionId: action.id, versionId }, command.operationId);
+  return key;
+}
+
+function applyFeedback(workspace, action, command) {
+  requireValue(action.state !== 'archive', '请先重新打开行动，再采用经验。');
+  const asset = get(workspace.feedback.assets, id(command.feedbackId));
+  const version = asset && get(asset.versions, id(command.versionId));
+  requireValue(version && asset.currentVersionId === version.id, '经验版本已变化，请从详情重新打开。');
+  requireValue(version.source.actionId !== action.id, '请选择另一项行动采用这条经验。');
+  requireValue(!version.exclusions.some((tag) => action.tags?.includes(tag)), '该行动的标签命中此经验的排除条件。');
+  requireValue(!workspace.feedback.applications.some((row) => row.actionId === action.id && row.versionId === version.id),
+    '当前行动已采用这个版本。');
+  const step = text(command.step, '本次执行步骤', 500);
+  const before = action.steps ?? [];
+  requireValue(!before.includes(step), '行动已有相同的执行步骤，请写明本次要增加或调整的具体做法。');
+  const after = textList([...before, step], '执行步骤', 60, 500);
+  const application = {
+    id: randomUUID(), at: now(), actionId: action.id, feedbackId: asset.id, versionId: version.id,
+    context: { actionTitle: action.title, links: [...action.links], tags: [...(action.tags ?? [])] },
+    method: text(command.method, '采用方式', 2000), before, after
+  };
+  action.steps = after;
+  action.version = nextVersion(action);
+  workspace.feedback.applications.push(application);
+  feedbackEvent(workspace, 'FeedbackApplied', application.id,
+    { actionId: action.id, feedbackId: asset.id, versionId: version.id }, command.operationId);
+  return application.id;
+}
+
+function validateFeedback(workspace, action, record, operationId) {
+  requireValue(action.state === 'archive', '归档后可以记录本次采用的效果。');
+  object(record, '效果验证');
+  const application = get(workspace.feedback.applications, id(record.applicationId));
+  requireValue(application?.actionId === action.id, '这条采用记录不属于当前行动。');
+  requireValue(feedbackEffects.includes(record.effect), '请选择有效的效果评价。');
+  const deferred = record.effect === 'deferred';
+  const validation = {
+    id: randomUUID(), applicationId: application.id, at: now(), effect: record.effect,
+    evidence: text(record.evidence ?? '', deferred ? '延后说明' : '评价依据', 3000, deferred),
+    actionVersion: action.version, archiveAt: action.archivedAt
+  };
+  if (deferred) {
+    requireValue(!workspace.feedback.validations.some((row) => row.applicationId === application.id && row.effect !== 'deferred'),
+      '已经有评价，可以补充新证据或保留已有记录。');
+  }
+  workspace.feedback.validations.push(validation);
+  feedbackEvent(workspace, deferred ? 'FeedbackValidationDeferred' : 'FeedbackValidated',
+    validation.id, { applicationId: application.id, actionId: action.id, versionId: application.versionId }, operationId);
+  return validation.id;
+}
+
 export function mutate(workspace, command) {
   object(command, '操作');
   const { type, record } = command;
@@ -243,6 +345,8 @@ export function mutate(workspace, command) {
     const fields = existing?.state === 'archive' ? { ...existing, links: record.links } : record;
     const action = parseAction({ ...fields, state: existing?.state ?? 'plan' }, existing?.id ?? randomUUID());
     if (existing) {
+      if (fields?.tags === undefined) action.tags = existing.tags ?? [];
+      if (fields?.steps === undefined) action.steps = existing.steps ?? [];
       action.progress = existing.progress;
       action.summary = existing.summary;
       action.history = existing.history;
@@ -251,6 +355,7 @@ export function mutate(workspace, command) {
     }
     validateAction(action, workspace.nodes);
     replace(workspace.actions, action, existing);
+    if (!existing) feedbackEvent(workspace, 'ActionCreated', action.id, {});
     return action.id;
   }
 
@@ -277,9 +382,15 @@ export function mutate(workspace, command) {
   const action = get(workspace.actions, id(command.actionId));
   requireValue(action, '行动不存在。');
   requireValue(action.links.length > 0, '请先为这条历史行动补关联目标。');
+  if (type === 'createFeedback') return createFeedback(workspace, action, command);
+  if (type === 'applyFeedback') return applyFeedback(workspace, action, command);
+  if (type === 'validateFeedback') return validateFeedback(workspace, action, command, command.operationId);
   if (type === 'move') {
     const { state } = command;
     requireValue(states.includes(state), '行动状态无效。');
+    const reviews = command.feedbackReviews ?? [];
+    requireValue(Array.isArray(reviews) && reviews.length <= 60, '归档验证记录格式无效。');
+    requireValue(!reviews.length || (state === 'archive' && action.state !== 'archive'), '请在本次归档时提交反馈评价。');
     if (action.state === state) return action.id;
     const at = now();
     let summary = action.summary;
@@ -296,6 +407,11 @@ export function mutate(workspace, command) {
     action.summary = summary;
     action.archivedAt = state === 'archive' ? at : null;
     action.version = nextVersion(action);
+    if (state === 'archive') {
+      feedbackEvent(workspace, 'ActionArchived', action.id, { actionVersion: action.version }, command.operationId);
+      requireValue(new Set(reviews.map((entry) => entry?.applicationId)).size === reviews.length, '同一次采用只能提交一条归档评价。');
+      for (const review of reviews) validateFeedback(workspace, action, review, command.operationId);
+    } else if (state === 'doing') feedbackEvent(workspace, 'ActionStarted', action.id, { actionVersion: action.version });
     return action.id;
   }
 
@@ -317,5 +433,6 @@ export function mutate(workspace, command) {
   else if (type === 'saveSummary') action.summary = updateSummary(action, command, now());
   else throw new InputError('未知操作。');
   action.version = nextVersion(action);
+  if (type === 'saveSummary') feedbackEvent(workspace, 'ActionReviewed', action.id, { actionVersion: action.version });
   return action.id;
 }

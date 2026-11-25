@@ -18,6 +18,7 @@
       </div>
       <button type="button" data-plans aria-pressed="false">计划总览</button>
       <button type="button" data-all aria-pressed="true">全部行动</button>
+      <button type="button" data-feedback-library>经验库</button>
       <h3>目标导航</h3>
       <ul data-tree></ul>
     </nav>
@@ -96,6 +97,7 @@
               <p class="gt-small gt-line" data-date hidden></p>
               <h3>关联路径</h3>
               <div data-paths></div>
+              <section class="gt-action-experience" data-action-experience aria-label="执行步骤与经验" hidden></section>
               <details class="gt-meta gt-small" data-history-box hidden>
                 <summary>状态历史</summary>
                 <ul class="gt-status-history" data-status-history></ul>
@@ -157,6 +159,15 @@
         <input class="gt-field" name="dueDate" type="date">
       </label>
       <fieldset id="gt-links-box" hidden><legend>关联目标或计划（必选）</legend><div data-link-options></div></fieldset>
+      <div data-action-context hidden>
+        <label>行动标签（可选，用逗号分隔）
+          <input class="gt-field" name="actionTags" maxlength="500">
+        </label>
+        <label>执行步骤（可选，每行一项）
+          <textarea class="gt-field" name="actionSteps" rows="3" maxlength="30100"></textarea>
+        </label>
+        <div class="gt-feedback-entry" data-feedback-editor-preview hidden></div>
+      </div>
       <p class="gt-error" data-editor-error role="alert"></p>
       <div class="gt-controls">
         <button type="submit" class="gt-action" data-editor-submit>保存</button>
@@ -181,12 +192,20 @@
       <textarea class="gt-field" id="gt-reason" rows="3" maxlength="1000" required
                 aria-describedby="gt-transition-hint"></textarea>
       <p class="gt-small" id="gt-transition-hint"></p>
+      <details class="gt-feedback-archive" data-feedback-archive-reviews hidden></details>
       <p class="gt-error" data-transition-error role="alert"></p>
       <div class="gt-controls">
         <button type="submit" class="gt-action" data-transition-submit>确认移动</button>
         <button type="button" class="gt-secondary" data-transition-cancel>取消</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="gt-feedback-dialog" aria-labelledby="gt-feedback-title">
+    <h2 id="gt-feedback-title" tabindex="-1"></h2>
+    <div data-feedback-content></div>
+    <p class="gt-error" data-feedback-error role="alert"></p>
+    <div class="gt-controls"><button type="button" class="gt-secondary" data-feedback-close>关闭</button></div>
   </dialog>
 
   <dialog id="gt-import" aria-labelledby="gt-import-title">

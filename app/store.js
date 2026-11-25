@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { closeSync, openSync } from 'node:fs';
-import { emptyWorkspace, InputError, migrateWorkspace, mutate, previewImport } from './model.js';
+import { emptyWorkspace, feedbackOperation, InputError, migrateWorkspace, mutate, previewImport, workspaceSchemaVersion } from './model.js';
 
 export function openWorkspace(filename) {
   try {
@@ -26,11 +26,11 @@ export function openWorkspace(filename) {
     const read = () => {
       const { revision, payload } = select.get();
       const workspace = JSON.parse(payload);
-      if (workspace.schemaVersion !== 2) throw new InputError('工作区版本不受支持。');
+      if (workspace.schemaVersion !== workspaceSchemaVersion) throw new InputError('工作区版本不受支持。');
       return { revision, workspace };
     };
     const initial = select.get();
-    if (JSON.parse(initial.payload).schemaVersion === 1) {
+    if ([1, 2].includes(JSON.parse(initial.payload).schemaVersion)) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const { revision, payload } = select.get();
@@ -51,8 +51,16 @@ export function openWorkspace(filename) {
         db.exec('BEGIN IMMEDIATE');
         try {
           const current = read();
+          const operation = feedbackOperation(command);
+          const receipt = operation && current.workspace.feedback.receipts.find((entry) => entry.id === operation.id);
+          if (receipt) {
+            if (receipt.hash !== operation.hash) throw new InputError('这次操作已提交。请重新打开表单后再做修改。');
+            db.exec('COMMIT');
+            return { ...current, result: receipt.result };
+          }
           if (revision !== current.revision) throw new InputError('工作区已更新，请核对最新内容后重试。', 409);
           const result = mutate(current.workspace, command);
+          if (operation) current.workspace.feedback.receipts.push({ ...operation, result });
           const nextRevision = revision + 1;
           update.run(nextRevision, JSON.stringify(current.workspace));
           db.exec('COMMIT');

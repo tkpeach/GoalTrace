@@ -8,7 +8,8 @@ const maxBody = 2 * 1024 * 1024;
 const files = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
-  '/workspace.js': ['workspace.js', 'text/javascript; charset=utf-8']
+  '/workspace.js': ['workspace.js', 'text/javascript; charset=utf-8'],
+  '/feedback.js': ['feedback.js', 'text/javascript; charset=utf-8']
 };
 
 async function requestJson(request) {
