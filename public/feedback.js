@@ -1,3 +1,5 @@
+import { words } from './match-terms.js';
+import { bookFor } from './handbook-data.js';
 const effects = {
   positive: '有明显帮助', partial: '部分有效', neutral: '没有明显影响',
   negative: '产生负面影响', unknown: '无法判断', deferred: '稍后验证'
@@ -6,12 +8,6 @@ const effects = {
 const tagsFor = (value) => [...new Set(value.split(/[,，、\n]+/u)
   .map((part) => part.normalize('NFKC').trim().toLowerCase()).filter(Boolean))];
 const stepsFor = (value) => value.split(/\r?\n/u).map((part) => part.trim()).filter(Boolean);
-const genericWords = new Set(['计划', '任务', '行动', '工作', '学习', '记录', '完成', '进行', '本次', '相关', '一个', '阅读', '处理']);
-const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
-const words = (value) => new Set([...segmenter.segment(value.normalize('NFKC').toLowerCase())]
-  .filter(({ isWordLike, segment }) => isWordLike && segment.length >= 2 && !genericWords.has(segment))
-  .map(({ segment }) => segment));
-
 function currentVersion(asset) {
   return asset.versions.find((version) => version.id === asset.currentVersionId);
 }
@@ -55,7 +51,7 @@ export function feedbackActionFields(form) {
   return { tags: tagsFor(form.elements.actionTags.value), steps: stepsFor(form.elements.actionSteps.value) };
 }
 
-export function createFeedbackUI({ root, workspace, revision, write, announce, goToAction, make, button, formatTime }) {
+export function createFeedbackUI({ root, workspace, revision, write, announce, goToAction, openRuleHistory, make, button, formatTime }) {
   const find = (selector) => root.querySelector(selector);
   const dialog = find('#gt-feedback-dialog');
   const body = find('[data-feedback-content]');
@@ -67,8 +63,16 @@ export function createFeedbackUI({ root, workspace, revision, write, announce, g
 
   const applicationsFor = (actionId) => workspace().feedback.applications.filter((row) => row.actionId === actionId);
   const checksFor = (applicationId) => workspace().feedback.validations.filter((row) => row.applicationId === applicationId);
-  const versionFor = (application) => workspace().feedback.assets.find((asset) => asset.id === application.feedbackId)
-    ?.versions.find((version) => version.id === application.versionId);
+  function versionFor(application) {
+    if (application.rule) {
+      const { bookId, bookVersionId, ruleId } = application.rule;
+      const version = bookFor(workspace(), bookId, bookVersionId)?.version;
+      const rule = version?.rules.find(item => item.id === ruleId);
+      return rule && { title: version.title + ' · ' + rule.title, number: version.number };
+    }
+    return workspace().feedback.assets.find(asset => asset.id === application.feedbackId)
+      ?.versions.find(version => version.id === application.versionId);
+  }
 
   function group(parent, label, value) {
     if (!value) return;
@@ -194,6 +198,17 @@ export function createFeedbackUI({ root, workspace, revision, write, announce, g
       })));
       content.append(controls);
     }
+    const uses = make('div');
+    for (const book of workspace().handbooks.books) {
+      const published = book.versions.at(-1);
+      for (const rule of published.rules.filter(row => row.refs.some(ref => ref.versionId === version.id))) {
+        uses.append(button(published.title + ' · ' + rule.title, 'gt-path', () => {
+          dialog.close();
+          openRuleHistory({ bookId: book.id, bookVersionId: published.id, ruleId: rule.id });
+        }));
+      }
+    }
+    if (uses.childElementCount) content.append(make('h4', '引用此版本的手册规则'), uses);
     const history = make('div', undefined, 'gt-feedback-list');
     history.append(make('h4', '采用及验证历史'));
     const entries = workspace().feedback.applications.filter((row) => row.versionId === version.id);
@@ -252,6 +267,17 @@ export function createFeedbackUI({ root, workspace, revision, write, announce, g
     });
   }
 
+  function adoptRule(action, book, rule) {
+    editor('确认采用手册规则', '采用并更新行动', { type: 'applyHandbookRule', actionId: action.id,
+      bookId: book.bookId, bookVersionId: book.versionId, ruleId: rule.id }, (form) => {
+      group(form, book.title + ' · V' + book.number, rule.title);
+      group(form, '使用条件', rule.condition);
+      field(form, '本次执行步骤', 'step', rule.step, { max: 500 });
+      field(form, '本次采用方式', 'method', rule.step, { multiline: true });
+      return values => ({ step: values.get('step'), method: values.get('method') });
+    });
+  }
+
   function review(action, application) {
     editor('记录采用效果', '保存评价', { type: 'validateFeedback', actionId: action.id }, (form) => {
       group(form, '采用的经验', versionFor(application).title);
@@ -284,7 +310,8 @@ export function createFeedbackUI({ root, workspace, revision, write, announce, g
         const item = make('article', undefined, 'gt-feedback-entry');
         const checks = checksFor(entry.id);
         item.append(button(version.title + ' · V' + version.number, 'gt-path', () => {
-          viewAsset(workspace().feedback.assets.find((asset) => asset.id === entry.feedbackId), version);
+          if (entry.rule) openRuleHistory(entry.rule);
+          else viewAsset(workspace().feedback.assets.find((asset) => asset.id === entry.feedbackId), version);
         }));
         item.append(make('p', entry.method, 'gt-line gt-small'));
         const latest = checks.at(-1);
@@ -370,5 +397,5 @@ export function createFeedbackUI({ root, workspace, revision, write, announce, g
   });
   find('[data-feedback-close]').addEventListener('click', () => { if (!submitting) dialog.close(); });
   dialog.addEventListener('cancel', (event) => { if (submitting) event.preventDefault(); });
-  return { renderAction, badge, renderEditorPreview, prepareArchive, archiveReviews };
+  return { adoptRule, renderAction, badge, renderEditorPreview, prepareArchive, archiveReviews };
 }

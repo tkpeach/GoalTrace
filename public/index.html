@@ -19,6 +19,7 @@
       <button type="button" data-plans aria-pressed="false">计划总览</button>
       <button type="button" data-all aria-pressed="true">全部行动</button>
       <button type="button" data-feedback-library>经验库</button>
+      <button type="button" data-handbook-library>方法手册与整理</button>
       <h3>目标导航</h3>
       <ul data-tree></ul>
     </nav>
@@ -206,6 +207,13 @@
     <div data-feedback-content></div>
     <p class="gt-error" data-feedback-error role="alert"></p>
     <div class="gt-controls"><button type="button" class="gt-secondary" data-feedback-close>关闭</button></div>
+  </dialog>
+
+  <dialog id="gt-handbooks" aria-labelledby="gt-handbook-title">
+    <h2 id="gt-handbook-title">方法手册与整理</h2>
+    <div data-body></div>
+    <p class="gt-error" role="alert"></p>
+    <button type="button" class="gt-secondary" data-close>关闭</button>
   </dialog>
 
   <dialog id="gt-import" aria-labelledby="gt-import-title">

@@ -1,17 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import { InputError } from './input-error.js';
+export { InputError } from './input-error.js';
+import { handbookCommands, changeHandbook } from './handbooks.js';
+import { activeRules, bookFor } from '../public/handbook-data.js';
+
 export const kinds = ['goal', 'plan'];
 export const states = ['plan', 'doing', 'review', 'archive'];
-export const workspaceSchemaVersion = 3;
+export const workspaceSchemaVersion = 4;
 const feedbackEffects = ['positive', 'partial', 'neutral', 'negative', 'unknown', 'deferred'];
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/;
-
-export class InputError extends Error {
-  constructor(message, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
 
 function requireValue(condition, message) {
   if (!condition) throw new InputError(message);
@@ -118,8 +116,12 @@ function emptyFeedback() {
   return { assets: [], applications: [], validations: [], events: [], receipts: [] };
 }
 
+function emptyHandbooks() {
+  return { books: [], proposals: [], decisions: [] };
+}
+
 export function emptyWorkspace() {
-  return { schemaVersion: workspaceSchemaVersion, id: randomUUID(), nodes: [], actions: [], drafts: [], feedback: emptyFeedback() };
+  return { schemaVersion: workspaceSchemaVersion, id: randomUUID(), nodes: [], actions: [], drafts: [], handbooks: emptyHandbooks(), feedback: emptyFeedback() };
 }
 
 function validateNode(node, nodes) {
@@ -181,13 +183,14 @@ function remapLinks(links, redirects) {
 
 export function migrateWorkspace(workspace) {
   if (workspace.schemaVersion === workspaceSchemaVersion) return workspace;
-  if (workspace.schemaVersion === 2) return { ...workspace, schemaVersion: workspaceSchemaVersion, feedback: emptyFeedback() };
+  if (workspace.schemaVersion === 3) return { ...workspace, schemaVersion: workspaceSchemaVersion, handbooks: emptyHandbooks() };
+  if (workspace.schemaVersion === 2) return { ...workspace, schemaVersion: workspaceSchemaVersion, handbooks: emptyHandbooks(), feedback: emptyFeedback() };
   requireValue(workspace.schemaVersion === 1, '工作区版本不受支持。');
   const { nodes, redirects, notes } = flattenLegacy(workspace.nodes);
   return {
     ...workspace,
     schemaVersion: workspaceSchemaVersion,
-    feedback: emptyFeedback(),
+    handbooks: emptyHandbooks(), feedback: emptyFeedback(),
     nodes: nodes.map((node) => notes.has(node.id) ? { ...node, legacyMilestones: notes.get(node.id) } : node),
     actions: workspace.actions.map((action) => ({ ...action, links: remapLinks(action.links, redirects) }))
   };
@@ -243,7 +246,7 @@ function feedbackEvent(workspace, type, aggregateId, refs, operationId) {
 }
 
 export function feedbackOperation(command) {
-  if (!['createFeedback', 'reviseFeedback', 'setFeedbackPaused', 'applyFeedback', 'validateFeedback'].includes(command?.type) &&
+  if (!handbookCommands.includes(command?.type) && !['createFeedback', 'reviseFeedback', 'setFeedbackPaused', 'applyFeedback', 'validateFeedback'].includes(command?.type) &&
       !(command?.type === 'move' && command.feedbackReviews !== undefined)) return null;
   const operationId = id(command.operationId);
   return { id: operationId, hash: createHash('sha256').update(JSON.stringify(command)).digest('hex') };
@@ -276,20 +279,32 @@ function createFeedback(workspace, action, command) {
 
 function applyFeedback(workspace, action, command) {
   requireValue(action.state !== 'archive', '请先重新打开行动，再采用经验。');
-  const asset = get(workspace.feedback.assets, id(command.feedbackId));
-  const version = asset && get(asset.versions, id(command.versionId));
-  requireValue(version && asset.currentVersionId === version.id, '经验版本已变化，请从详情重新打开。');
-  requireValue(!asset.paused, '这条经验已暂停推荐。');
-  requireValue(version.source.actionId !== action.id, '请选择另一项行动采用这条经验。');
-  requireValue(!version.exclusions.some((tag) => action.tags?.includes(tag)), '该行动的标签命中此经验的排除条件。');
-  requireValue(!workspace.feedback.applications.some((row) => row.actionId === action.id && row.versionId === version.id),
-    '当前行动已采用这个版本。');
+  const applications = workspace.feedback.applications;
+  let origin;
+  if (command.type === 'applyHandbookRule') {
+    const found = bookFor(workspace, command.bookId);
+    requireValue(found && found.version.id === command.bookVersionId, '手册已更新，请重新打开。');
+    const rule = activeRules(workspace, found.version, action).find(row => row.id === command.ruleId);
+    requireValue(rule, '这条规则当前不可用于该行动。');
+    requireValue(!applications.some(row => row.actionId === action.id && row.rule?.ruleId === rule.id &&
+      row.rule.bookVersionId === found.version.id), '该行动已采用这条规则。');
+    origin = { rule: { bookId: found.book.id, bookVersionId: found.version.id, ruleId: rule.id } };
+  } else {
+    const asset = get(workspace.feedback.assets, id(command.feedbackId));
+    const version = asset && get(asset.versions, id(command.versionId));
+    requireValue(version && asset.currentVersionId === version.id, '经验版本已变化，请从详情重新打开。');
+    requireValue(!asset.paused, '这条经验已暂停推荐。');
+    requireValue(version.source.actionId !== action.id, '请选择另一项行动采用这条经验。');
+    requireValue(!version.exclusions.some((tag) => action.tags?.includes(tag)), '该行动的标签命中此经验的排除条件。');
+    requireValue(!applications.some(row => row.actionId === action.id && row.versionId === version.id), '当前行动已采用这个版本。');
+    origin = { feedbackId: asset.id, versionId: version.id };
+  }
   const step = text(command.step, '本次执行步骤', 500);
   const before = action.steps ?? [];
   requireValue(!before.includes(step), '行动已有相同的执行步骤，请写明本次要增加或调整的具体做法。');
   const after = textList([...before, step], '执行步骤', 60, 500);
   const application = {
-    id: randomUUID(), at: now(), actionId: action.id, feedbackId: asset.id, versionId: version.id,
+    id: randomUUID(), at: now(), actionId: action.id, ...origin,
     context: { actionTitle: action.title, links: [...action.links], tags: [...(action.tags ?? [])] },
     method: text(command.method, '采用方式', 2000), before, after
   };
@@ -297,7 +312,7 @@ function applyFeedback(workspace, action, command) {
   action.version = nextVersion(action);
   workspace.feedback.applications.push(application);
   feedbackEvent(workspace, 'FeedbackApplied', application.id,
-    { actionId: action.id, feedbackId: asset.id, versionId: version.id }, command.operationId);
+    { actionId: action.id, ...origin }, command.operationId);
   return application.id;
 }
 
@@ -326,6 +341,7 @@ function validateFeedback(workspace, action, record, operationId) {
 export function mutate(workspace, command) {
   object(command, '操作');
   const { type, record } = command;
+  if (handbookCommands.includes(type) && type !== 'applyHandbookRule') return changeHandbook(workspace, command);
   if (type === 'saveNode') {
     const existing = record?.id ? get(workspace.nodes, id(record.id)) : null;
     requireValue(!record?.id || existing, '目标或计划不存在。');
@@ -406,7 +422,7 @@ export function mutate(workspace, command) {
   requireValue(action, '行动不存在。');
   requireValue(action.links.length > 0, '请先为这条历史行动补关联目标。');
   if (type === 'createFeedback') return createFeedback(workspace, action, command);
-  if (type === 'applyFeedback') return applyFeedback(workspace, action, command);
+  if (type === 'applyFeedback' || type === 'applyHandbookRule') return applyFeedback(workspace, action, command);
   if (type === 'validateFeedback') return validateFeedback(workspace, action, command, command.operationId);
   if (type === 'move') {
     const { state } = command;

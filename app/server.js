@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { InputError } from './model.js';
+import { handbookRead } from './handbooks.js';
 import { openWorkspace } from './store.js';
 
 const maxBody = 2 * 1024 * 1024;
@@ -9,6 +10,9 @@ const files = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/workspace.js': ['workspace.js', 'text/javascript; charset=utf-8'],
+  '/match-terms.js': ['match-terms.js', 'text/javascript; charset=utf-8'],
+  '/handbooks.js': ['handbooks.js', 'text/javascript; charset=utf-8'],
+  '/handbook-data.js': ['handbook-data.js', 'text/javascript; charset=utf-8'],
   '/feedback.js': ['feedback.js', 'text/javascript; charset=utf-8']
 };
 
@@ -71,6 +75,9 @@ export async function startWorkspace({ filename, port = 0 }) {
       }
       if (request.method === 'GET' && request.url === '/api/workspace') {
         respond(response, 200, store.read());
+      } else if (request.method === 'POST' && request.url === '/api/handbook-read') {
+        const query = await requestJson(request);
+        respond(response, 200, { result: handbookRead(store.read().workspace, query) });
       } else if (request.method === 'POST' && request.url === '/api/import-preview') {
         respond(response, 200, store.preview(await requestJson(request)));
       } else if (request.method === 'POST' && request.url === '/api/change') {

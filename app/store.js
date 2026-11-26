@@ -30,7 +30,7 @@ export function openWorkspace(filename) {
       return { revision, workspace };
     };
     const initial = select.get();
-    if ([1, 2].includes(JSON.parse(initial.payload).schemaVersion)) {
+    if ([1, 2, 3].includes(JSON.parse(initial.payload).schemaVersion)) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const { revision, payload } = select.get();

@@ -1,3 +1,4 @@
+import { createHandbookUI } from './handbooks.js';
 import { createFeedbackUI, feedbackActionFields } from './feedback.js';
 
 const root = document.getElementById('gt-workspace');
@@ -43,6 +44,7 @@ let statusError = false;
 const feedbackUI = createFeedbackUI({
   root, workspace: () => current?.workspace, revision: () => current?.revision,
   write, announce, make, button, formatTime: (at) => time(at).textContent,
+  openRuleHistory: ref => handbookUI.historical(ref),
   goToAction(id) {
     if (!current?.workspace.actions.some((row) => row.id === id)) return;
     selectedId = id;
@@ -51,6 +53,12 @@ const feedbackUI = createFeedbackUI({
     find('#gt-detail-title').scrollIntoView({ block: 'nearest' });
   }
 });
+
+const handbookUI = createHandbookUI({ root, workspace: () => current?.workspace, revision: () => current?.revision,
+  request, write, make, button, adopt: feedbackUI.adoptRule, async refresh() {
+    current = await request('workspace');
+    render();
+  } });
 
 function make(tag, text, className) {
   const element = document.createElement(tag);
@@ -316,6 +324,7 @@ function renderDetail(action) {
   const paths = action.links.map((id) => button(pathName(id), 'gt-path', () => setScope(id)));
   find('[data-paths]').replaceChildren(...(paths.length ? paths : [make('p', '请为这条历史行动补关联目标。', 'gt-small')]));
   feedbackUI.renderAction(action);
+  handbookUI.renderAction(find('[data-action-experience]'), action);
   find('[data-progress]').replaceChildren(...action.progress.map(({ at, body }) => {
     const entry = make('li');
     entry.append(time(at), make('div', body, 'gt-line'));

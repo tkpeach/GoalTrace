@@ -40,7 +40,7 @@ try {
     .find(existsSync);
   if (!license) throw new Error('无法找到所选 Node.js 运行时的许可证文件。');
   cpSync(license, join(bundledRuntime, 'LICENSE'));
-  for (const name of ['cli.js', 'model.js', 'server.js', 'store.js']) {
+  for (const name of ['cli.js', 'model.js', 'handbooks.js', 'handbook-tool.js', 'input-error.js', 'server.js', 'store.js']) {
     cpSync(join(root, 'app', name), join(workspace, 'app', name));
   }
   cpSync(join(root, 'public'), join(workspace, 'public'), { recursive: true });

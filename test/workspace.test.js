@@ -170,7 +170,7 @@ test('旧工作区合并阶段，保留摘要、归档和旧文件重开幂等�
   try {
     const { revision, workspace } = migrated.read();
     assert.equal(revision, 5);
-    assert.equal(workspace.schemaVersion, 3);
+    assert.equal(workspace.schemaVersion, 4);
     assert.equal(workspace.nodes.find((node) => node.id === 'p-guide').parentId, 'g-onboarding');
     assert.equal(workspace.nodes.find((node) => node.id === 'g-onboarding').legacyMilestones[0].description, '验收标准');
     assert.deepEqual(workspace.actions[0].links, ['g-onboarding', 'p-faq']);
@@ -428,7 +428,7 @@ test('0.4.5 工作区只迁移一次并保留原记录', async (t) => {
     assert.deepEqual(first.workspace.nodes, baseline.nodes);
     assert.deepEqual(first.workspace.actions, baseline.actions);
     assert.deepEqual(first.workspace.feedback.assets, []);
-    assert.equal(first.workspace.schemaVersion, 3);
+    assert.equal(first.workspace.schemaVersion, 4);
   } finally {
     upgraded.close();
   }
