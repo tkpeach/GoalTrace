@@ -187,7 +187,8 @@ function renderTree() {
         if (focused) find('[data-tree] button[aria-pressed=true]')?.focus({ preventScroll: true });
       });
       target.setAttribute('aria-pressed', String(node.id === scope));
-      target.append(make('small', kinds[node.kind]), document.createTextNode(node.title));
+      target.dataset.kind = node.kind;
+      target.append(make('small', kinds[node.kind]), make('span', node.title, 'gt-tree-title'));
       item.append(target);
       const descendants = build(node.id);
       if (descendants.length) {
@@ -244,10 +245,21 @@ function renderBoard(visible) {
       card.draggable = true;
       card.dataset.cardId = action.id;
       card.append(make('span', action.title, 'gt-card-title'));
-      card.append(make('span', action.links.length + ' 条关联路径', 'gt-small'));
-      if (action.dueDate) card.append(make('span', action.dueDate, 'gt-small'));
+      const meta = make('div', undefined, 'gt-card-meta');
+      meta.append(make('span', action.links.length + ' 条路径', 'gt-small gt-card-paths'));
+      if (action.dueDate) {
+        const today = new Date().toLocaleDateString('sv-SE');
+        const isOverdue = action.dueDate < today && action.state !== 'archive';
+        const isToday = action.dueDate === today;
+        const dueSpan = make('span', action.dueDate, 'gt-small gt-card-date');
+        if (isOverdue) dueSpan.dataset.due = 'overdue';
+        else if (isToday) dueSpan.dataset.due = 'today';
+        else dueSpan.dataset.due = 'future';
+        meta.append(dueSpan);
+      }
       const experience = feedbackUI.badge(action);
-      if (experience) card.append(make('span', experience, 'gt-feedback-badge'));
+      if (experience) meta.append(make('span', experience, 'gt-feedback-badge'));
+      card.append(meta);
       card.addEventListener('dragstart', (event) => {
         if (busy) {
           announce('正在保存修改，请稍等片刻再拖动。', true);
@@ -384,12 +396,16 @@ function renderPlans() {
     });
     title.append(open);
     const planCounts = counts.get(plan.id);
-    const numbers = Object.values(planCounts);
     row.append(title, make('td', goals.get(plan.parentId), 'gt-plan-goal'));
-    for (const amount of numbers) {
-      row.append(make('td', String(amount), amount ? 'gt-plan-number' : 'gt-plan-number gt-plan-zero'));
+    const stateKeys = ['plan', 'doing', 'review', 'archive'];
+    for (const state of stateKeys) {
+      const amount = planCounts[state];
+      const cell = make('td', String(amount), amount ? 'gt-plan-number' : 'gt-plan-number gt-plan-zero');
+      cell.dataset.status = state;
+      row.append(cell);
     }
-    row.append(make('td', String(numbers.reduce((sum, amount) => sum + amount, 0)), 'gt-plan-number gt-plan-total'));
+    const total = stateKeys.reduce((sum, state) => sum + planCounts[state], 0);
+    row.append(make('td', String(total), 'gt-plan-number gt-plan-total'));
     return row;
   }));
 }
