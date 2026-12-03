@@ -436,3 +436,79 @@ test('0.4.5 工作区只迁移一次并保留原记录', async (t) => {
   try { assert.equal(reopened.read().revision, 2); }
   finally { reopened.close(); }
 });
+
+test('目标能够整体手动归档与重开，且不随行动状态自动归档', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openWorkspace(file);
+  let revision = 0;
+  const write = (command) => {
+    const result = store.write(revision, command);
+    revision = result.revision;
+    return result.result;
+  };
+
+  // 1. 创建目标与具体计划、行动
+  const goalId = write({ type: 'saveNode', record: { kind: 'goal', title: '提升端到端交付效率' } });
+  const planId = write({ type: 'saveNode', record: { kind: 'plan', title: 'CI/CD 流水线重构', parentId: goalId } });
+  const actionId = write({ type: 'saveAction', record: { title: '编写自动化测试脚本', links: [planId] } });
+
+  // 2. 将行动流转并归档
+  write({ type: 'move', actionId, state: 'doing', reason: '开始编写脚本' });
+  write({ type: 'move', actionId, state: 'review', reason: '脚本已编写完成' });
+  write({ type: 'saveSummary', actionId, result: '测试覆盖率达到 85%', next: '下一期支持并发' });
+  write({ type: 'move', actionId, state: 'archive', reason: '全部通过' });
+
+  // 3. 验证：当下属所有行动都已归档时，目标与具体计划依然处于活跃状态，绝对不自动归档
+  let workspace = store.read().workspace;
+  let goal = workspace.nodes.find((n) => n.id === goalId);
+  let plan = workspace.nodes.find((n) => n.id === planId);
+  assert.equal(goal.archivedAt, null, '行动归档后目标必须依然保持未归档状态');
+  assert.equal(plan.archivedAt, null, '行动归档后计划必须依然保持未归档状态');
+
+  // 4. 手动归档具体计划
+  write({
+    type: 'archiveNode',
+    nodeId: planId,
+    summary: { result: 'CI 流水线已成功交付上线', reason: '计划全部内容已就绪' }
+  });
+  workspace = store.read().workspace;
+  plan = workspace.nodes.find((n) => n.id === planId);
+  goal = workspace.nodes.find((n) => n.id === goalId);
+  assert.ok(plan.archivedAt, '具体计划手动归档后 archivedAt 必须记录时间戳');
+  assert.equal(plan.archiveSummary.result, 'CI 流水线已成功交付上线');
+  assert.equal(goal.archivedAt, null, '计划归档后其所属目标依然独立保持活跃');
+
+  // 5. 手动重开具体计划
+  write({ type: 'reopenNode', nodeId: planId });
+  workspace = store.read().workspace;
+  plan = workspace.nodes.find((n) => n.id === planId);
+  assert.equal(plan.archivedAt, null, '具体计划重开后 archivedAt 恢复为 null');
+
+  // 6. 手动归档目标
+  write({
+    type: 'archiveNode',
+    nodeId: goalId,
+    summary: { result: 'CI 流水线耗时缩短 50%，交付效率提升显著。', reason: '预期指标已达成' }
+  });
+
+  workspace = store.read().workspace;
+  goal = workspace.nodes.find((n) => n.id === goalId);
+  assert.ok(goal.archivedAt, '目标手动归档后 archivedAt 必须记录时间戳');
+  assert.equal(goal.archiveSummary.result, 'CI 流水线耗时缩短 50%，交付效率提升显著。');
+  assert.equal(goal.archiveSummary.reason, '预期指标已达成');
+
+  // 7. 重复归档报错
+  assert.throws(() => write({ type: 'archiveNode', nodeId: goalId }), /已处于归档状态/);
+
+  // 8. 手动重开目标
+  write({ type: 'reopenNode', nodeId: goalId });
+  workspace = store.read().workspace;
+  goal = workspace.nodes.find((n) => n.id === goalId);
+  assert.equal(goal.archivedAt, null, '目标重开后 archivedAt 必须恢复为 null');
+  assert.ok(goal.archiveSummary, '历史归档总结得以保留');
+
+  // 9. 活跃状态再次重开报错
+  assert.throws(() => write({ type: 'reopenNode', nodeId: goalId }), /处于活跃状态/);
+
+  store.close();
+});

@@ -29,6 +29,16 @@ const transitionCancel = find('[data-transition-cancel]');
 const importer = find('#gt-import');
 const importFile = find('#gt-import-file');
 const importCommit = find('[data-import-commit]');
+const goalArchiveDialog = find('#gt-goal-archive');
+const goalArchiveForm = find('#gt-goal-archive-form');
+const goalArchiveResult = find('#gt-goal-archive-result');
+const goalArchiveReason = find('#gt-goal-archive-reason');
+const goalArchiveError = find('[data-goal-archive-error]');
+const goalArchiveCancel = find('[data-goal-archive-cancel]');
+const archiveGoalBtn = find('[data-archive-goal]');
+const reopenGoalBtn = find('[data-reopen-goal]');
+const includeArchivedGoalsToggle = find('#gt-include-archived-goals');
+const archivedGoalsToggleBox = find('#gt-archived-goals-toggle');
 const inputs = { note: find('#gt-note'), result: find('#gt-result'), next: find('#gt-next-text') };
 const unsaved = new Map();
 let current;
@@ -165,7 +175,11 @@ function pathName(id) {
 }
 
 function matches(action) {
-  return !scope || action.links.some((id) => nodePath(id).some((node) => node.id === scope));
+  if (scope) return action.links.some((id) => nodePath(id).some((node) => node.id === scope));
+  if (includeArchivedGoalsToggle?.checked) return true;
+  const paths = action.links.map(nodePath);
+  if (!paths.length) return true;
+  return paths.some((path) => path.every((node) => !node.archivedAt));
 }
 
 function setScope(id) {
@@ -177,31 +191,48 @@ function setScope(id) {
 }
 
 function renderTree() {
-  function build(parentId) {
-    const children = current.workspace.nodes.filter((node) => node.parentId === parentId);
-    return children.map((node) => {
-      const item = make('li');
-      const target = button(undefined, '', () => {
-        const focused = document.activeElement === target;
-        setScope(node.id);
-        if (focused) find('[data-tree] button[aria-pressed=true]')?.focus({ preventScroll: true });
-      });
-      target.setAttribute('aria-pressed', String(node.id === scope));
-      target.dataset.kind = node.kind;
-      target.append(make('small', kinds[node.kind]), make('span', node.title, 'gt-tree-title'));
-      item.append(target);
-      const descendants = build(node.id);
-      if (descendants.length) {
-        const list = make('ul');
-        list.append(...descendants);
-        item.append(list);
-      }
-      return item;
+  function buildNode(node) {
+    const item = make('li');
+    const target = button(undefined, '', () => {
+      const focused = document.activeElement === target;
+      setScope(node.id);
+      if (focused) find('[data-tree] button[aria-pressed=true], [data-archived-tree] button[aria-pressed=true]')?.focus({ preventScroll: true });
     });
+    target.setAttribute('aria-pressed', String(node.id === scope));
+    target.dataset.kind = node.kind;
+    const isNodeArchived = Boolean(node.archivedAt);
+    if (isNodeArchived) target.dataset.archived = 'true';
+    const badgeText = isNodeArchived ? (node.kind === 'goal' ? '已归档' : '计划·已归档') : kinds[node.kind];
+    target.append(make('small', badgeText), make('span', node.title, 'gt-tree-title'));
+    item.append(target);
+    const children = current.workspace.nodes.filter((child) => child.parentId === node.id);
+    if (children.length) {
+      const list = make('ul');
+      list.append(...children.map(buildNode));
+      item.append(list);
+    }
+    return item;
   }
+
+  const activeGoals = current.workspace.nodes.filter((node) => node.kind === 'goal' && !node.archivedAt);
+  const archivedGoals = current.workspace.nodes.filter((node) => node.kind === 'goal' && Boolean(node.archivedAt));
+
   find('[data-plans]').setAttribute('aria-pressed', String(overview));
   find('[data-all]').setAttribute('aria-pressed', String(!overview && !scope));
-  find('[data-tree]').replaceChildren(...build(null));
+  find('[data-tree]').replaceChildren(...activeGoals.map(buildNode));
+
+  const archivedBox = find('[data-archived-tree-box]');
+  if (archivedGoals.length) {
+    archivedBox.hidden = false;
+    find('[data-archived-goals-count]').textContent = archivedGoals.length;
+    find('[data-archived-tree]').replaceChildren(...archivedGoals.map(buildNode));
+    if (archivedGoals.some((g) => g.id === scope || current.workspace.nodes.some((n) => n.id === scope && n.parentId === g.id))) {
+      archivedBox.open = true;
+    }
+  } else {
+    archivedBox.hidden = true;
+  }
+
   const active = nodeFor(scope);
   find('[data-view-label]').hidden = overview;
   find('[data-scope-title]').textContent = overview ? '计划总览' : (active?.title ?? '全部行动');
@@ -209,6 +240,27 @@ function renderTree() {
   setText('[data-scope-description]', active?.description);
   find('[data-edit-node]').hidden = !active;
   find('[data-source-action]').hidden = !active?.sourceActionId;
+
+  const isArchived = Boolean(active?.archivedAt);
+  const label = active ? kinds[active.kind] : '';
+  archiveGoalBtn.hidden = overview || !active || isArchived;
+  reopenGoalBtn.hidden = overview || !active || !isArchived;
+  if (active) {
+    archiveGoalBtn.querySelector('span').textContent = '归档' + label;
+    reopenGoalBtn.querySelector('span').textContent = '重开' + label;
+  }
+
+  const archivedBanner = find('[data-goal-archived-banner]');
+  if (active && isArchived) {
+    archivedBanner.hidden = false;
+    const dateText = active.archivedAt ? active.archivedAt.slice(0, 10) : '';
+    const summaryText = active.archiveSummary?.result ? ' · 总结：' + active.archiveSummary.result : '';
+    archivedBanner.textContent = '此' + label + '已于 ' + dateText + ' 归档' + summaryText;
+  } else {
+    archivedBanner.hidden = true;
+    archivedBanner.textContent = '';
+  }
+
   const notes = active?.legacyMilestones ?? [];
   find('[data-legacy-notes]').hidden = !notes.length;
   find('[data-legacy-list]').replaceChildren(...notes.map(({ title, description }) => {
@@ -382,7 +434,10 @@ function renderPlans() {
       if (planCounts) planCounts[action.state]++;
     }
   }
-  const goals = new Map(current.workspace.nodes.filter((node) => node.kind === 'goal').map((node) => [node.id, node.title]));
+  const goals = new Map(current.workspace.nodes.filter((node) => node.kind === 'goal').map((node) => [
+    node.id,
+    node.title + (node.archivedAt ? ' (已归档)' : '')
+  ]));
   find('[data-plan-empty]').hidden = Boolean(plans.length);
   find('[data-plan-sheet]').hidden = !plans.length;
   find('[data-plan-rows]').replaceChildren(...plans.map((plan) => {
@@ -419,6 +474,8 @@ function render() {
     renderPlans();
     return;
   }
+  const hasArchivedGoals = current.workspace.nodes.some((n) => n.kind === 'goal' && n.archivedAt);
+  archivedGoalsToggleBox.hidden = overview || Boolean(scope) || !hasArchivedGoals;
   const today = new Date().toLocaleDateString('sv-SE');
   const scoped = current.workspace.actions.filter((action) => action.links.length && matches(action));
   const visible = scoped.filter((action) => {
@@ -864,6 +921,71 @@ importCommit.addEventListener('click', async () => {
     find('[data-import-error]').textContent = error.status === 409 ? '请重新选择文件并预览。' : error.message;
   }
 });
+
+archiveGoalBtn.addEventListener('click', () => {
+  const active = nodeFor(scope);
+  if (!active) return;
+  const label = kinds[active.kind];
+  find('#gt-goal-archive-title').textContent = '归档' + label;
+  find('[data-goal-archive-submit]').textContent = '确认归档' + label;
+  find('[data-goal-archive-name]').textContent = active.title;
+  find('[data-goal-archive-result-label]').textContent = label + '达成总结（可选）';
+  goalArchiveResult.value = active.archiveSummary?.result ?? '';
+  goalArchiveReason.value = active.archiveSummary?.reason ?? '';
+  goalArchiveError.textContent = '';
+  const nodeActions = current.workspace.actions.filter((a) =>
+    a.links.some((id) => nodePath(id).some((n) => n.id === active.id))
+  );
+  const doneCount = nodeActions.filter((a) => a.state === 'archive').length;
+  const totalCount = nodeActions.length;
+  find('[data-goal-archive-stats]').textContent =
+    `包含 ${totalCount} 项行动，其中 ${doneCount} 项已归档。`;
+  goalArchiveDialog.showModal();
+  goalArchiveResult.focus();
+});
+
+goalArchiveCancel.addEventListener('click', () => goalArchiveDialog.close());
+
+goalArchiveForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const active = nodeFor(scope);
+  if (!active) return;
+  const label = kinds[active.kind];
+  const submitBtn = find('[data-goal-archive-submit]');
+  submitBtn.disabled = true;
+  goalArchiveError.textContent = '';
+  const result = goalArchiveResult.value.trim();
+  const reason = goalArchiveReason.value.trim();
+  const summary = (result || reason) ? { result, reason } : null;
+  try {
+    await write({ type: 'archiveNode', nodeId: active.id, summary }, () => {
+      announce(label + '「' + active.title + '」已归档。');
+      goalArchiveDialog.close();
+    });
+  } catch (error) {
+    goalArchiveError.textContent = error.message;
+  } finally {
+    submitBtn.disabled = false;
+  }
+});
+
+reopenGoalBtn.addEventListener('click', async () => {
+  const active = nodeFor(scope);
+  if (!active) return;
+  const label = kinds[active.kind];
+  reopenGoalBtn.disabled = true;
+  try {
+    await write({ type: 'reopenNode', nodeId: active.id }, () => {
+      announce(label + '「' + active.title + '」已重新激活。');
+    });
+  } catch (error) {
+    announce(error.message, true);
+  } finally {
+    reopenGoalBtn.disabled = false;
+  }
+});
+
+includeArchivedGoalsToggle.addEventListener('change', () => render());
 
 try {
   current = await request('workspace');

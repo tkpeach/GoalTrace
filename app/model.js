@@ -54,11 +54,20 @@ const get = (rows, key) => rows.find((row) => row.id === key);
 const nextVersion = (row) => Number(row.version || 0) + 1;
 
 function parseNode(raw, key) {
-  const { kind, parentId, title, description } = object(raw, '目标或计划');
+  const { kind, parentId, title, description, archivedAt, archiveSummary } = object(raw, '目标或计划');
   requireValue(kinds.includes(kind), '目标层级无效。');
   requireValue(kind !== 'goal' || !parentId, '目标无需上级。');
-  return { id: key, kind, parentId: kind === 'goal' ? null : id(parentId),
-    title: text(title, '标题', 160), description: text(description, '说明', 10000, true), version: 1 };
+  const node = { id: key, kind, parentId: kind === 'goal' ? null : id(parentId),
+    title: text(title, '标题', 160), description: text(description, '说明', 10000, true),
+    archivedAt: archivedAt ? timestamp(archivedAt) : null, version: 1 };
+  if (archiveSummary && typeof archiveSummary === 'object') {
+    node.archiveSummary = {
+      at: timestamp(archiveSummary.at),
+      result: text(archiveSummary.result, '实际结果', 10000, true),
+      reason: text(archiveSummary.reason, '归档理由', 1000, true)
+    };
+  }
+  return node;
 }
 
 function textList(value, label, limit, itemLength) {
@@ -353,8 +362,41 @@ export function mutate(workspace, command) {
       node.sourceActionId = existing.sourceActionId;
       node.sourceSummary = existing.sourceSummary;
     }
+    if (existing?.archivedAt) {
+      node.archivedAt = existing.archivedAt;
+      node.archiveSummary = existing.archiveSummary;
+    }
     node.version = nextVersion(existing ?? {});
     replace(workspace.nodes, node, existing);
+    return node.id;
+  }
+
+  if (type === 'archiveNode') {
+    const node = get(workspace.nodes, id(command.nodeId));
+    requireValue(node, '目标或计划不存在。');
+    requireValue(kinds.includes(node.kind), '记录类型无效。');
+    const label = node.kind === 'goal' ? '目标' : '计划';
+    requireValue(!node.archivedAt, '该' + label + '已处于归档状态。');
+    const at = now();
+    const summary = command.summary ? {
+      at,
+      result: text(command.summary.result, '实际结果', 10000, true),
+      reason: text(command.summary.reason, '归档理由', 1000, true)
+    } : null;
+    node.archivedAt = at;
+    if (summary) node.archiveSummary = summary;
+    node.version = nextVersion(node);
+    return node.id;
+  }
+
+  if (type === 'reopenNode') {
+    const node = get(workspace.nodes, id(command.nodeId));
+    requireValue(node, '目标或计划不存在。');
+    requireValue(kinds.includes(node.kind), '记录类型无效。');
+    const label = node.kind === 'goal' ? '目标' : '计划';
+    requireValue(node.archivedAt, '该' + label + '当前处于活跃状态，无需重开。');
+    node.archivedAt = null;
+    node.version = nextVersion(node);
     return node.id;
   }
 

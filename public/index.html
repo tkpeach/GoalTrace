@@ -47,6 +47,10 @@
         <h3>目标导航</h3>
       </div>
       <ul data-tree></ul>
+      <details class="gt-archived-tree-box" data-archived-tree-box hidden>
+        <summary>已归档目标 (<span data-archived-goals-count>0</span>)</summary>
+        <ul data-archived-tree></ul>
+      </details>
     </nav>
     <main class="gt-main">
       <header class="gt-heading">
@@ -55,6 +59,7 @@
           <h2 data-scope-title tabindex="-1">全部行动</h2>
           <p class="gt-small gt-context" data-breadcrumb hidden></p>
           <p class="gt-small gt-context" data-scope-description hidden></p>
+          <div class="gt-goal-archived-banner" data-goal-archived-banner hidden></div>
           <button class="gt-secondary gt-context" type="button" data-source-action hidden>查看来源行动</button>
           <details class="gt-context gt-small" data-legacy-notes hidden>
             <summary>原阶段目标</summary>
@@ -73,6 +78,14 @@
           <button class="gt-secondary" type="button" data-edit-node hidden>
             <svg class="gt-btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h7"/><path d="M14.5 3.5a2.121 2.121 0 0 1 3 3L6.5 17.5l-4 1 1-4L14.5 3.5z"/></svg>
             <span>编辑当前节点</span>
+          </button>
+          <button class="gt-secondary" type="button" data-archive-goal hidden>
+            <svg class="gt-btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h12a1 1 0 0 1 1 1v3H3V4a1 1 0 0 1 1-1z"/><path d="M3 7v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7"/><line x1="8" y1="11" x2="12" y2="11"/></svg>
+            <span>归档目标</span>
+          </button>
+          <button class="gt-secondary" type="button" data-reopen-goal hidden>
+            <svg class="gt-btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a7 7 0 1 1 2 5"/><polyline points="3 15 3 10 8 10"/></svg>
+            <span>重开目标</span>
           </button>
           <button class="gt-action" type="button" data-create>
             <svg class="gt-btn-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" y1="4" x2="10" y2="16"/><line x1="4" y1="10" x2="16" y2="10"/></svg>
@@ -111,6 +124,9 @@
               <option value="overdue">已逾期</option>
             </select>
           </div>
+          <label class="gt-small gt-filter-toggle" id="gt-archived-goals-toggle" hidden>
+            <input type="checkbox" id="gt-include-archived-goals"> 包含已归档目标与计划
+          </label>
         </div>
         <p class="gt-small" data-empty-filter hidden>没有符合当前日期筛选的行动。切换到「全部日期」可查看。</p>
         <section class="gt-repair" data-repair hidden>
@@ -254,6 +270,23 @@
     <div data-body></div>
     <p class="gt-error" role="alert"></p>
     <button type="button" class="gt-secondary" data-close>关闭</button>
+  </dialog>
+
+  <dialog id="gt-goal-archive" aria-labelledby="gt-goal-archive-title">
+    <form id="gt-goal-archive-form" autocomplete="off">
+      <h2 id="gt-goal-archive-title">归档目标</h2>
+      <p class="gt-line gt-archive-target-title" data-goal-archive-name></p>
+      <div class="gt-archive-action-stats" data-goal-archive-stats></div>
+      <label for="gt-goal-archive-result" data-goal-archive-result-label>达成总结（可选）</label>
+      <textarea class="gt-field" id="gt-goal-archive-result" rows="3" maxlength="10000" placeholder="记录整体达成成果、成效对比或后续影响…"></textarea>
+      <label for="gt-goal-archive-reason">归档理由（可选）</label>
+      <input class="gt-field" id="gt-goal-archive-reason" maxlength="1000" placeholder="例如：预期成果已达成、战役结束转入日常维护等">
+      <p class="gt-error" data-goal-archive-error role="alert"></p>
+      <div class="gt-controls">
+        <button type="submit" class="gt-action" data-goal-archive-submit>确认归档目标</button>
+        <button type="button" class="gt-secondary" data-goal-archive-cancel>取消</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="gt-import" aria-labelledby="gt-import-title">
